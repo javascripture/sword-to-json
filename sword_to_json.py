@@ -85,7 +85,7 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
                     # "’s" in ESV "the LORD’s" (dvnNm H3068).
                     text = w.nodeValue.strip()
                     if text:
-                        verseArray.append( [ text, ( 'dvnNm ' if afterDivineName else '' ) + strongs ] )
+                        verseArray.append( [ text, ( 'dvnNm ' if afterDivineName else '' ) + strongs ] + ( [ morph ] if morph else [] ) )
                 if w.nodeName == 'divineName':
                     verseArray = getTextArrayFromNode(w, verseArray, strongs)
                     afterDivineName = True
@@ -153,12 +153,19 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
 def getWordArrayFromNodes( bookName, nodes, verseArray ):
     verseArray = []
     for node in nodes:
-        # Psalm superscriptions are canonical titles and part of the verse;
-        # other titles (section headings such as "Psalms 1—41") are not.
+        # Psalm superscriptions are part of the verse: titles marked canonical,
+        # or type="psalm" where the module doesn't say otherwise (AraNAV).
+        # Other titles (section headings such as "Psalms 1—41") are not.
         if (
             bookName == 'Psalms'
             and node.nodeName == 'title'
-            and node.getAttribute('canonical') == 'true'
+            and (
+                node.getAttribute('canonical') == 'true'
+                or (
+                    node.getAttribute('type') == 'psalm'
+                    and node.getAttribute('canonical') != 'false'
+                )
+            )
             and node.getAttribute('type') != 'acrostic'
         ):
             for childNode in node.childNodes:
