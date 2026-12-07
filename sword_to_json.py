@@ -76,13 +76,19 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         # All the word's text, not just its last child: <w>Whoever <note/></w>
         # used to lose "Whoever".
         word = textContent(node)
+        afterDivineName = False
         for w in node.childNodes:
             if strongs == 'H3068' or strongs == 'H3069' or strongs == 'H3050': # an exception for divinename in the kjv)
                 if w.nodeName == '#text':
-                    word = w.nodeValue.strip()
-                    verseArray.append( [ word ] )
+                    # Text in the same word as the divine name keeps its
+                    # Strong's number: "the" in KJV "the LORD" (H3068) and
+                    # "’s" in ESV "the LORD’s" (dvnNm H3068).
+                    text = w.nodeValue.strip()
+                    if text:
+                        verseArray.append( [ text, ( 'dvnNm ' if afterDivineName else '' ) + strongs ] )
                 if w.nodeName == 'divineName':
                     verseArray = getTextArrayFromNode(w, verseArray, strongs)
+                    afterDivineName = True
                     #for u in w.childNodes:
                     #    if u.nodeName == '#text':
                     #        word = u.nodeValue.strip()
