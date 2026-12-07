@@ -1,3 +1,4 @@
+import re
 import argparse
 import time
 from pathlib import Path
@@ -31,15 +32,51 @@ def getMorphFromNode(node):
     except:
         return ''
 
+# Elements whose content is not verse text.
+SKIPPED_ELEMENTS = ('note', 'title', 'rdg')
+# Elements handled specially in getTextArrayFromNode.
+HANDLED_ELEMENTS = ('w', 'transChange', 'foreign', 'divineName', 'verse')
+
+
+def textContent(node):
+    """All the text in a node, leaving out notes and variant readings."""
+    if node.nodeType == node.TEXT_NODE:
+        return node.nodeValue
+    if node.nodeName in SKIPPED_ELEMENTS:
+        return ''
+    return ''.join(textContent(child) for child in node.childNodes)
+
+
+def hasLemma(node):
+    return bool(node.attributes) and node.attributes.get('lemma') is not None
+
+
 def getTextArrayFromNode(node, verseArray, strongs=''):
     word = ''
     morph = ''
 
+    # Containers such as <list>, <item>, <lg>, <l>, <q>, <hi> and untagged
+    # <seg> hold words of their own, so convert their children rather than
+    # treating the whole container as a single word.
+    if (
+        node.nodeType == node.ELEMENT_NODE
+        and node.nodeName not in HANDLED_ELEMENTS
+        and node.nodeName not in SKIPPED_ELEMENTS
+        and not hasLemma(node)
+    ):
+        for child in node.childNodes:
+            verseArray = getTextArrayFromNode(child, verseArray, strongs)
+        return verseArray
+
     if node.nodeName == 'w' or node.nodeName == 'item' or node.nodeName == 'seg':
-        strongs = strongs + getStrongsFromNode(node)
+        # Separate with a space: inside <transChange type="added"> this used
+        # to give "addedH2098".
+        strongs = ' '.join(s for s in (strongs, getStrongsFromNode(node)) if s)
         morph = getMorphFromNode(node)
+        # All the word's text, not just its last child: <w>Whoever <note/></w>
+        # used to lose "Whoever".
+        word = textContent(node)
         for w in node.childNodes:
-            word = w.nodeValue
             if strongs == 'H3068' or strongs == 'H3069' or strongs == 'H3050': # an exception for divinename in the kjv)
                 if w.nodeName == '#text':
                     word = w.nodeValue.strip()
@@ -49,6 +86,10 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
                     #for u in w.childNodes:
                     #    if u.nodeName == '#text':
                     #        word = u.nodeValue.strip()
+        if strongs == 'H3068' or strongs == 'H3069' or strongs == 'H3050':
+            # The children have been added above, so don't add the last one
+            # again (it doubled "’s" in "the Lord’s").
+            word = ''
 
     if node.nodeName == '#text':
         word = node.nodeValue
@@ -57,25 +98,27 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         for w in node.childNodes:
             verseArray = getTextArrayFromNode(w, verseArray, strongs)
 
+    # Keep all the text in <foreign> and <divineName>, e.g.
+    # <divineName><w>Lord</w>’s</divineName> is "Lord’s", not "’s".
     if node.nodeName == 'foreign':
         for u in node.childNodes:
             if u.nodeName == 'w':
                 strongs = strongs + getStrongsFromNode(u)
                 morph = getMorphFromNode(node)
                 for x in u.childNodes:
-                    word = x.nodeValue
+                    word += x.nodeValue or ''
+            elif u.nodeName == '#text':
+                word += u.nodeValue
     if node.nodeName == 'divineName':
         for u in node.childNodes:
             if u.nodeName == 'w':
                 strongs = strongs + getStrongsFromNode(u)
-                strongs = 'dvnNm ' + strongs
                 morph = getMorphFromNode(node)
                 for x in u.childNodes:
-                    word = x.nodeValue
+                    word += x.nodeValue or ''
             elif u.nodeName == '#text':
-                word = u.nodeValue
-                strongs = strongs + getStrongsFromNode(u)
-                strongs = 'dvnNm ' + strongs
+                word += u.nodeValue
+        strongs = 'dvnNm ' + strongs
 
     if word is None:
         word=''
@@ -104,7 +147,14 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
 def getWordArrayFromNodes( bookName, nodes, verseArray ):
     verseArray = []
     for node in nodes:
-        if bookName == 'Psalms' and node.nodeName == 'title':
+        # Psalm superscriptions are canonical titles and part of the verse;
+        # other titles (section headings such as "Psalms 1—41") are not.
+        if (
+            bookName == 'Psalms'
+            and node.nodeName == 'title'
+            and node.getAttribute('canonical') == 'true'
+            and node.getAttribute('type') != 'acrostic'
+        ):
             for childNode in node.childNodes:
                 verseArray = getTextArrayFromNode(childNode, verseArray)
         elif hasattr(node, 'nodeName') and node.nodeName == 'q':
@@ -114,6 +164,49 @@ def getWordArrayFromNodes( bookName, nodes, verseArray ):
             verseArray = getTextArrayFromNode(node, verseArray)
 
     return verseArray
+
+
+OPENING_PUNCTUATION = '“‘"\'([{¿¡«‹'
+CONTRACTION_ENDINGS = ( 't', 's', 'll', 're', 've', 'd', 'm' )
+
+
+def tidyWords( verseArray ):
+    """Attach opening punctuation to the next word, and rejoin contractions
+    that the module tags as two words, so they don't display as
+    "“ Why couldn’ t"."""
+    if not isinstance( verseArray, list ):
+        return verseArray
+    tidied = []
+    carry = ''
+    for word in verseArray:
+        if not isinstance( word, list ) or not word or not isinstance( word[0], str ):
+            tidied.append( word )
+            continue
+        word = list( word )
+        text = carry + word[0]
+        carry = ''
+        if len( word ) == 1:
+            # Untagged text ending in opening punctuation, e.g. ', “'.
+            match = re.search( r'(?:^|\s)([' + re.escape( OPENING_PUNCTUATION ) + r']+)$', text )
+            if match:
+                carry = match.group( 1 )
+                text = text[ : match.start() ].strip()
+                if not text:
+                    continue
+        if (
+            tidied
+            and isinstance( tidied[-1], list )
+            and tidied[-1]
+            and re.search( r"[’']$", tidied[-1][0] )
+            and text in CONTRACTION_ENDINGS
+        ):
+            tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
+            continue
+        word[0] = text
+        tidied.append( word )
+    if carry:
+        tidied.append( [ carry ] )
+    return tidied
 
 
 def getTextAsXML( dirtyText, cleanText ):
@@ -212,6 +305,7 @@ def get_bible_json(path, overwrite, npm):
 
             verses = []
             versesObj = []
+            previousDirtyText = None
             for verse_idx, xxxxx in enumerate(raw_verses):
 
                 verse_num = verse_idx + 1
@@ -220,10 +314,18 @@ def get_bible_json(path, overwrite, npm):
                 try:
                     text = bible.get(books=[book.name], chapters=[chapter_num], verses=[verse_num], clean=True)
                     dirtyText = bible.get(books=[book.name], chapters=[chapter_num], verses=[verse_num], clean=False)
+                    # Merged verses (e.g. Acts 1:16-17) are stored once and
+                    # linked, so later numbers in the range return the same
+                    # markup. Keep the text at the first number only.
+                    if dirtyText.strip() and dirtyText == previousDirtyText:
+                        dirtyText = ''
+                        text = ''
+                    else:
+                        previousDirtyText = dirtyText
                     #print(f'{book.name} {chapter_num} {verse_num}')
                     textAsXML = getTextAsXML( dirtyText, text )
                     if textAsXML and textAsXML != '':
-                        verseArray = getWordArrayFromNodes( book.name, textAsXML, verseArray )
+                        verseArray = tidyWords( getWordArrayFromNodes( book.name, textAsXML, verseArray ) )
                     else:
                         if text != '':
                             verseArray = text
@@ -260,8 +362,14 @@ def get_bible_json(path, overwrite, npm):
                         'text': text
                     })
                 verse_count += 1
-                if verseArray != []:
-                    versesObj.append(verseArray)
+                # Keep empty verses (omitted or merged in this translation)
+                # so that every verse stays at its own verse number.
+                versesObj.append(verseArray)
+
+            # Empty verses at the end of a chapter can go; nothing after them
+            # needs its position kept.
+            while versesObj and not versesObj[-1]:
+                versesObj.pop()
 
             if verses != []:
                 chapters.append({
@@ -269,8 +377,10 @@ def get_bible_json(path, overwrite, npm):
                     'verses': verses
                 })
             chapter_count += 1
-            if versesObj != []:
-                chaptersObj.append(versesObj)
+            chaptersObj.append(versesObj)
+
+        while chaptersObj and not chaptersObj[-1]:
+            chaptersObj.pop()
 
         if chapters != []:
             books.append({
