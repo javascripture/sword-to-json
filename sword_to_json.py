@@ -389,8 +389,17 @@ def repairMarkup( text ):
     return ''.join( out )
 
 
+# Some modules (FreLXXGiguet) have footnotes as escaped text: &lt;ref&gt;note
+# &lt;/ref&gt;, sometimes without the closing tag, in which case the note ends
+# at the first full stop followed by a comma or the end of the verse.
+ESCAPED_NOTE_RE = re.compile(
+    r'&lt;ref&gt;(?:&lt;ref&gt;)*(?:.*?&lt;/ref&gt;|.*?\.\)?(?=\s*,|\s*$))', re.S
+)
+
+
 def getTextAsXML( dirtyText, cleanText ):
     #print(f'{dirtyText}')
+    dirtyText = ESCAPED_NOTE_RE.sub( '', dirtyText )
     try:
         xmldoc = minidom.parseString('<v>'+dirtyText+'</v>')
     except Exception as e:
