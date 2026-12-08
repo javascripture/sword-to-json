@@ -59,7 +59,7 @@ def getMorphFromNode(node):
         return ''
 
 # Elements whose content is not verse text.
-SKIPPED_ELEMENTS = ('note', 'title', 'rdg')
+SKIPPED_ELEMENTS = ('note', 'title', 'rdg', 'scripRef')
 # Elements handled specially in getTextArrayFromNode.
 HANDLED_ELEMENTS = ('w', 'transChange', 'foreign', 'divineName', 'verse')
 
@@ -261,7 +261,12 @@ OSIS_ELEMENTS = {
     'inscription', 'item', 'l', 'label', 'lb', 'lg', 'list', 'milestone',
     'name', 'note', 'p', 'q', 'rdg', 'reference', 'row', 'salute', 'seg',
     'signed', 'speaker', 'table', 'title', 'transChange', 'verse', 'w',
+    # ThML/HTML, used by some modules (ISV): <i>, <br />, <scripRef>…
+    'b', 'br', 'em', 'font', 'i', 'scripRef', 'span', 'strong', 'sub', 'sup',
+    'u',
 }
+# A tag cut off before its ">" (engwyc2018eb Ps 119:7), left as text.
+TRUNCATED_TAG_RE = re.compile(r'<(?:' + '|'.join(sorted(OSIS_ELEMENTS)) + r')\b[^<>]*$')
 # GBF formatting codes left in some modules (<FI>italic<Fi>, <FO>, <CM>,
 # <WAHb>): dropped, keeping their text.
 GBF_CODE_RE = re.compile(r'^(?:[FCTPQD][A-Za-z]|R[BFf]|J[A-Z]|W[A-Z][A-Za-z0-9]*)$')
@@ -305,6 +310,7 @@ def repairMarkup( text ):
             if i in keep:
                 out.append( token )
         else:
+            token = TRUNCATED_TAG_RE.sub( '', token )
             token = re.sub( r'&(?!#?\w+;)', '&amp;', token )
             out.append( token.replace( '<', '&lt;' ).replace( '>', '&gt;' ) )
     return ''.join( out )
