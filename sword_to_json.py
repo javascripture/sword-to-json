@@ -1,3 +1,4 @@
+import unicodedata
 import re
 import argparse
 import time
@@ -73,6 +74,17 @@ def textContent(node):
     return ''.join(textContent(child) for child in node.childNodes)
 
 
+class Word(list):
+    """A word, remembering whether the source had a space before it."""
+    space_before = True
+
+
+# Whether the text converted so far ends with a space, while converting one
+# verse. Lines, paragraphs and milestones count as spaces; notes don't.
+_spacing = {'space': True}
+BREAK_ELEMENTS = ('l', 'lg', 'lb', 'p', 'div', 'milestone', 'item', 'list', 'title', 'chapter', 'verse', 'br')
+
+
 def hasLemma(node):
     return bool(node.attributes) and node.attributes.get('lemma') is not None
 
@@ -90,8 +102,12 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         and node.nodeName not in SKIPPED_ELEMENTS
         and not hasLemma(node)
     ):
+        if node.nodeName in BREAK_ELEMENTS:
+            _spacing['space'] = True
         for child in node.childNodes:
             verseArray = getTextArrayFromNode(child, verseArray, strongs)
+        if node.nodeName in BREAK_ELEMENTS:
+            _spacing['space'] = True
         return verseArray
 
     if node.nodeName == 'w' or node.nodeName == 'item' or node.nodeName == 'seg':
@@ -173,12 +189,20 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         for verseNode in node.childNodes:
             textArray = [ verseNode.nodeValue ]
 
+    raw = node.nodeValue if node.nodeName == '#text' and node.nodeValue else ''
     if textArray is not None:
+        textArray = Word( textArray )
+        textArray.space_before = _spacing['space'] or raw[:1].isspace()
         verseArray.append( textArray )
+        _spacing['space'] = raw[-1:].isspace() if raw else False
+    elif raw:
+        # Whitespace on its own between words.
+        _spacing['space'] = _spacing['space'] or raw.isspace() or raw[-1:].isspace()
     return verseArray
 
 def getWordArrayFromNodes( bookName, nodes, verseArray ):
     verseArray = []
+    _spacing['space'] = True
     for node in nodes:
         # Psalm superscriptions are part of the verse: titles marked canonical,
         # or type="psalm" where the module doesn't say otherwise (AraNAV).
@@ -211,33 +235,82 @@ OPENING_PUNCTUATION = '“‘"\'([{¿¡«‹'
 CONTRACTION_ENDINGS = ( 't', 's', 'll', 're', 've', 'd', 'm' )
 
 
+PUNCTUATION_ONLY_RE = re.compile(r'[^\w\s]+')
+# Punctuation sync.bible already shows without a space before it (closing
+# brackets and quotes, full stops, commas…), matching its startsWithPunctuation.
+APP_NO_SPACE_EXCEPTIONS = set('⸀⸁¿¡"\'*†‡¶§/\\#%&@׀')
+
+
+def appAttaches( text ):
+    first = text[:1]
+    if not first or first in APP_NO_SPACE_EXCEPTIONS:
+        return False
+    return unicodedata.category( first ) in ( 'Pe', 'Pf', 'Po' ) or first in '-‐‑־'
+
+
 def tidyWords( verseArray ):
-    """Attach opening punctuation to the next word, and rejoin contractions
-    that the module tags as two words, so they don't display as
-    "“ Why couldn’ t"."""
+    """Space punctuation as the source does, and rejoin split contractions.
+
+    Punctuation between words (a dash, a quote, a bracket) is a word of its
+    own. If the source had no space before it, it joins the word before
+    ("ever—"); if it had a space before but none after, it joins the word
+    after ("“Why", "(is"). Otherwise it stays on its own, spaced. Opening
+    punctuation at the end of untagged text also joins the next word, and
+    contractions the module tags as two words are rejoined ("couldn’t")."""
     if not isinstance( verseArray, list ):
         return verseArray
+    words = list( verseArray )
     tidied = []
     carry = ''
-    for word in verseArray:
+    for index, word in enumerate( words ):
         if not isinstance( word, list ) or not word or not isinstance( word[0], str ):
             tidied.append( word )
             continue
+        space_before = getattr( word, 'space_before', True )
+        following = words[ index + 1 ] if index + 1 < len( words ) else None
+        space_after = getattr( following, 'space_before', True )
         word = list( word )
         text = carry + word[0]
         carry = ''
-        if len( word ) == 1:
-            # Untagged text ending in opening punctuation, e.g. ', “'.
+        untagged = len( word ) == 1
+        previous_is_word = (
+            tidied
+            and isinstance( tidied[-1], list )
+            and tidied[-1]
+            and isinstance( tidied[-1][0], str )
+        )
+        if untagged and PUNCTUATION_ONLY_RE.fullmatch( text ):
+            if not space_before and previous_is_word and not appAttaches( text ):
+                tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
+                continue
+            if space_before and not space_after and following is not None:
+                carry = text
+                continue
+        if untagged and not space_before and previous_is_word:
+            # Untagged text that starts with punctuation the source attaches
+            # to the word before, e.g. the dash in 'earth</w>—that they'.
+            match = re.match( r'([^\w\s]+)(?=\w)', text )
+            if (
+                match
+                and not appAttaches( text )
+                and not re.match( '[' + re.escape( OPENING_PUNCTUATION ) + ']', text )
+            ):
+                tidied[-1] = [ tidied[-1][0] + match.group( 1 ) ] + tidied[-1][1:]
+                text = text[ match.end(): ]
+        if untagged:
+            # Untagged text ending in opening punctuation, e.g. ', “', or in
+            # any punctuation the next word follows without a space, e.g. the
+            # dash in 'dijo: —Ven'.
             match = re.search( r'(?:^|\s)([' + re.escape( OPENING_PUNCTUATION ) + r']+)$', text )
+            if not match and following is not None and not space_after:
+                match = re.search( r'(?:^|\s)([^\w\s]+)$', text )
             if match:
                 carry = match.group( 1 )
                 text = text[ : match.start() ].strip()
                 if not text:
                     continue
         if (
-            tidied
-            and isinstance( tidied[-1], list )
-            and tidied[-1]
+            previous_is_word
             and re.search( r"[’']$", tidied[-1][0] )
             and text in CONTRACTION_ENDINGS
         ):
