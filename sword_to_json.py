@@ -158,7 +158,8 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         word=word.strip()
 
     if strongs is not None:
-        strongs = strongs.replace('strong:', '')
+        # Strip stray spaces, e.g. "dvnNm " for a divine name outside a <w>.
+        strongs = ' '.join(strongs.replace('strong:', '').split())
 
     textArray = None
     if word != '' and word != ' ':
@@ -245,8 +246,68 @@ def tidyWords( verseArray ):
         word[0] = text
         tidied.append( word )
     if carry:
-        tidied.append( [ carry ] )
+        # Nothing follows, so it was a closing quote: attach it to the last word.
+        if tidied and isinstance( tidied[-1], list ) and tidied[-1] and isinstance( tidied[-1][0], str ):
+            tidied[-1] = [ tidied[-1][0] + carry ] + tidied[-1][1:]
+        else:
+            tidied.append( [ carry ] )
     return tidied
+
+
+TAG_RE = re.compile(r'(<[^<>]*>)')
+OSIS_ELEMENTS = {
+    'a', 'abbr', 'caption', 'catchWord', 'cell', 'chapter', 'closer', 'date',
+    'div', 'divineName', 'figure', 'foreign', 'head', 'hi', 'index',
+    'inscription', 'item', 'l', 'label', 'lb', 'lg', 'list', 'milestone',
+    'name', 'note', 'p', 'q', 'rdg', 'reference', 'row', 'salute', 'seg',
+    'signed', 'speaker', 'table', 'title', 'transChange', 'verse', 'w',
+}
+# GBF formatting codes left in some modules (<FI>italic<Fi>, <FO>, <CM>,
+# <WAHb>): dropped, keeping their text.
+GBF_CODE_RE = re.compile(r'^(?:[FCTPQD][A-Za-z]|R[BFf]|J[A-Z]|W[A-Z][A-Za-z0-9]*)$')
+TAG_PARTS_RE = re.compile(r'^<(/?)([A-Za-z][\w:.-]*)[^<>]*?(/?)>$')
+
+
+def repairMarkup( text ):
+    """Make a verse's markup parseable. Some modules open a tag in one verse
+    and close it in another (a <title> spanning verses), leave tags open
+    (AB's <verse>), or use < and & as text (<<Haw>>). Unpaired tags are
+    removed but their text is kept, and stray < > & are escaped."""
+    tokens = TAG_RE.split( text )
+    kinds = []  # (index, 'start'|'end'|'self', name)
+    for i, token in enumerate( tokens ):
+        match = TAG_PARTS_RE.match( token ) if token.startswith( '<' ) else None
+        if not match:
+            continue
+        closing, name, selfclosing = match.groups()
+        if GBF_CODE_RE.match( name ):
+            kinds.append( ( i, 'drop', name ) )
+        elif name in OSIS_ELEMENTS:
+            kinds.append( ( i, 'end' if closing else 'self' if selfclosing else 'start', name ) )
+        # Anything else, like <<Haw>> or <move/float>, is text.
+    keep = set()
+    stack = []
+    for i, kind, name in kinds:
+        if kind == 'self':
+            keep.add( i )
+        elif kind == 'start':
+            stack.append( ( i, name ) )
+        elif any( n == name for _, n in stack ):
+            while stack:
+                j, n = stack.pop()
+                if n == name:
+                    keep.update( ( i, j ) )
+                    break
+    tag_indexes = { i for i, _, _ in kinds }
+    out = []
+    for i, token in enumerate( tokens ):
+        if i in tag_indexes:
+            if i in keep:
+                out.append( token )
+        else:
+            token = re.sub( r'&(?!#?\w+;)', '&amp;', token )
+            out.append( token.replace( '<', '&lt;' ).replace( '>', '&gt;' ) )
+    return ''.join( out )
 
 
 def getTextAsXML( dirtyText, cleanText ):
@@ -255,7 +316,7 @@ def getTextAsXML( dirtyText, cleanText ):
         xmldoc = minidom.parseString('<v>'+dirtyText+'</v>')
     except Exception as e:
         try:
-            xmldoc = minidom.parseString('<v>'+cleanText+'</v>')
+            xmldoc = minidom.parseString('<v>'+repairMarkup(dirtyText)+'</v>')
         except Exception as e2:
             return False
 
