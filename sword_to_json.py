@@ -238,14 +238,18 @@ CONTRACTION_ENDINGS = ( 't', 's', 'll', 're', 've', 'd', 'm' )
 PUNCTUATION_ONLY_RE = re.compile(r'[^\w\s]+')
 # Punctuation sync.bible already shows without a space before it (closing
 # brackets and quotes, full stops, commas…), matching its startsWithPunctuation.
-APP_NO_SPACE_EXCEPTIONS = set('⸀⸁¿¡"\'*†‡¶§/\\#%&@׀')
+APP_NO_SPACE_EXCEPTIONS = set('⸀⸁⸂⸄⸉⸋¿¡"\'*†‡¶§/\\#%&@׀')
 
 
 def appAttaches( text ):
     first = text[:1]
     if not first or first in APP_NO_SPACE_EXCEPTIONS:
         return False
-    return unicodedata.category( first ) in ( 'Pe', 'Pf', 'Po' ) or first in '-‐‑־'
+    # ’ before a capital, ¡ or ¿ opens a quote ("der. ’Dzi"), unlike "’s".
+    following = text[1:2]
+    if first == '’' and following and ( following.isupper() or following in '¡¿' ):
+        return False
+    return unicodedata.category( first ) in ( 'Pe', 'Pf', 'Po' ) or first in '-‐‑־⸌⸍'
 
 
 def tidyWords( verseArray ):
@@ -320,7 +324,10 @@ def tidyWords( verseArray ):
         tidied.append( word )
     if carry:
         # Nothing follows, so it was a closing quote: attach it to the last word.
-        if tidied and isinstance( tidied[-1], list ) and tidied[-1] and isinstance( tidied[-1][0], str ):
+        # An opening bracket ("nau. [" continuing into the next verse) stays
+        # on its own.
+        opening_bracket = all( unicodedata.category( ch ) == 'Ps' for ch in carry )
+        if not opening_bracket and tidied and isinstance( tidied[-1], list ) and tidied[-1] and isinstance( tidied[-1][0], str ):
             tidied[-1] = [ tidied[-1][0] + carry ] + tidied[-1][1:]
         else:
             tidied.append( [ carry ] )
