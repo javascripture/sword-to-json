@@ -141,8 +141,10 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
 
     if node.nodeName == '#text':
         word = node.nodeValue
-    if node.nodeName == 'transChange' and node.attributes:
-        strongs = node.attributes['type'].value
+    if node.nodeName == 'transChange':
+        # Words added by the translators. Some modules (Worsley) leave out
+        # the type: treat those as added too, instead of dropping them.
+        strongs = node.getAttribute('type') or 'added'
         for w in node.childNodes:
             verseArray = getTextArrayFromNode(w, verseArray, strongs)
 
@@ -236,9 +238,13 @@ CONTRACTION_ENDINGS = ( 't', 's', 'll', 're', 've', 'd', 'm' )
 
 
 PUNCTUATION_ONLY_RE = re.compile(r'[^\w\s]+')
+# Greek critical apparatus signs that open a variant reading, with an
+# optional number (⸂2), belong to the word after them. The insertion mark ⸆
+# stands on its own.
+APPARATUS_OPENER_RE = re.compile(r'[⸀⸁⸂⸄⸉⸋]\d*')
 # Punctuation sync.bible already shows without a space before it (closing
 # brackets and quotes, full stops, commas…), matching its startsWithPunctuation.
-APP_NO_SPACE_EXCEPTIONS = set('⸀⸁⸂⸄⸉⸋¿¡"\'*†‡¶§/\\#%&@׀')
+APP_NO_SPACE_EXCEPTIONS = set('⸀⸁⸂⸄⸆⸉⸋¿¡"\'*†‡¶§/\\#%&@׀')
 
 
 def appAttaches( text ):
@@ -263,7 +269,23 @@ def tidyWords( verseArray ):
     contractions the module tags as two words are rejoined ("couldn’t")."""
     if not isinstance( verseArray, list ):
         return verseArray
-    words = list( verseArray )
+    words = []
+    for word in verseArray:
+        # Keep an apparatus sign with its number (⸆2, ⸂3) when the module
+        # puts the number in its own element.
+        if (
+            words
+            and isinstance( word, list ) and len( word ) == 1 and isinstance( word[0], str )
+            and re.fullmatch( r'\d+', word[0] )
+            and not getattr( word, 'space_before', True )
+            and isinstance( words[-1], list ) and len( words[-1] ) == 1
+            and isinstance( words[-1][0], str ) and re.search( r'[⸀-⸏]$', words[-1][0] )
+        ):
+            merged = Word( [ words[-1][0] + word[0] ] )
+            merged.space_before = getattr( words[-1], 'space_before', True )
+            words[-1] = merged
+            continue
+        words.append( word )
     tidied = []
     carry = ''
     for index, word in enumerate( words ):
@@ -283,8 +305,16 @@ def tidyWords( verseArray ):
             and tidied[-1]
             and isinstance( tidied[-1][0], str )
         )
-        if untagged and PUNCTUATION_ONLY_RE.fullmatch( text ):
-            if not space_before and previous_is_word and not appAttaches( text ):
+        if untagged and APPARATUS_OPENER_RE.fullmatch( text ) and following is not None:
+            carry = text
+            continue
+        if untagged and ( PUNCTUATION_ONLY_RE.fullmatch( text ) or re.fullmatch( r'[⸀-⸏]\d+', text ) ):
+            if (
+                not space_before
+                and previous_is_word
+                and not appAttaches( text )
+                and not re.match( r'[⸀-⸏]', text )
+            ):
                 tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
                 continue
             if space_before and not space_after and following is not None:
@@ -297,6 +327,7 @@ def tidyWords( verseArray ):
             if (
                 match
                 and not appAttaches( text )
+                and not APPARATUS_OPENER_RE.match( text )
                 and not re.match( '[' + re.escape( OPENING_PUNCTUATION ) + ']', text )
             ):
                 tidied[-1] = [ tidied[-1][0] + match.group( 1 ) ] + tidied[-1][1:]
