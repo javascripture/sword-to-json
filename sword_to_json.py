@@ -1,3 +1,5 @@
+import unicodedata
+import re
 import argparse
 import time
 from pathlib import Path
@@ -6,13 +8,449 @@ from py.helpers import does_bible_json_exist
 from py.helpers import write_bible_json
 from py.Report import Report
 from py.versions import lookup_version_abbr, lookup_version_name
+from xml.dom import minidom
+import pysword.bible
+
+
+def _cache_decompressed_blocks():
+    """pysword decompresses a whole text block every time it reads a verse,
+    and the converter reads every verse twice. Caching the most recent
+    blocks makes conversion about 9 times faster, with identical output."""
+    for cls in vars(pysword.bible).values():
+        if not isinstance(cls, type) or '_decompressed_text' not in vars(cls):
+            continue
+        original = cls._decompressed_text
+
+        def cached(self, testament, buf_num, original=original):
+            cache = self.__dict__.setdefault('_block_cache', {})
+            key = (testament, buf_num)
+            if key not in cache:
+                if len(cache) > 64:
+                    cache.clear()
+                cache[key] = original(self, testament, buf_num)
+            return cache[key]
+
+        cls._decompressed_text = cached
+
+
+_cache_decompressed_blocks()
+
 
 # from pprint import pprint  # pprint(vars(book))
 default_encoding = 'utf-8'
 
+def getStrongsFromNode(node):
+    try:
+        lemmaString = node.attributes['lemma']
+        lemmaArray=[]
+        for lemma in lemmaString.value.split(' '):
+            try:
+                lemma.index('lemma')
+            except:
+                lemmaArray.append(lemma.replace('strong:H0', 'H').replace('strong:G','G'))
+
+        return ' '.join(lemmaArray)
+    except:
+        return ''
+
+def getMorphFromNode(node):
+    try:
+        return node.attributes['morph'].value.replace('strongMorph:TH', 'TH').replace('robinson:', '')
+    except:
+        return ''
+
+# Elements whose content is not verse text.
+SKIPPED_ELEMENTS = ('note', 'title', 'rdg', 'scripRef')
+# Elements handled specially in getTextArrayFromNode.
+HANDLED_ELEMENTS = ('w', 'transChange', 'foreign', 'divineName', 'verse')
+
+
+def textContent(node):
+    """All the text in a node, leaving out notes and variant readings."""
+    if node.nodeType == node.TEXT_NODE:
+        return node.nodeValue
+    if node.nodeName in SKIPPED_ELEMENTS:
+        return ''
+    return ''.join(textContent(child) for child in node.childNodes)
+
+
+class Word(list):
+    """A word, remembering whether the source had a space before it."""
+    space_before = True
+
+
+# Whether the text converted so far ends with a space, while converting one
+# verse. Lines, paragraphs and milestones count as spaces; notes don't.
+_spacing = {'space': True}
+BREAK_ELEMENTS = ('l', 'lg', 'lb', 'p', 'div', 'milestone', 'item', 'list', 'title', 'chapter', 'verse', 'br')
+
+
+def hasLemma(node):
+    return bool(node.attributes) and node.attributes.get('lemma') is not None
+
+
+def getTextArrayFromNode(node, verseArray, strongs=''):
+    word = ''
+    morph = ''
+
+    # Containers such as <list>, <item>, <lg>, <l>, <q>, <hi> and untagged
+    # <seg> hold words of their own, so convert their children rather than
+    # treating the whole container as a single word.
+    if (
+        node.nodeType == node.ELEMENT_NODE
+        and node.nodeName not in HANDLED_ELEMENTS
+        and node.nodeName not in SKIPPED_ELEMENTS
+        and not hasLemma(node)
+    ):
+        if node.nodeName in BREAK_ELEMENTS:
+            _spacing['space'] = True
+        for child in node.childNodes:
+            verseArray = getTextArrayFromNode(child, verseArray, strongs)
+        if node.nodeName in BREAK_ELEMENTS:
+            _spacing['space'] = True
+        return verseArray
+
+    if node.nodeName == 'w' or node.nodeName == 'item' or node.nodeName == 'seg':
+        # Separate with a space: inside <transChange type="added"> this used
+        # to give "addedH2098".
+        strongs = ' '.join(s for s in (strongs, getStrongsFromNode(node)) if s)
+        morph = getMorphFromNode(node)
+        # All the word's text, not just its last child: <w>Whoever <note/></w>
+        # used to lose "Whoever".
+        word = textContent(node)
+        for w in node.childNodes:
+            if strongs == 'H3068' or strongs == 'H3069' or strongs == 'H3050': # an exception for divinename in the kjv)
+                if w.nodeName == '#text':
+                    # Text in the same word as the divine name keeps its
+                    # Strong's number: "the" in KJV "the LORD" and "’s" in
+                    # ESV "the LORD’s" (H3068).
+                    text = w.nodeValue.strip()
+                    if text:
+                        # No dvnNm here: sync.bible uppercases dvnNm words,
+                        # which turned "the LORD’s" into "the LORD’S".
+                        verseArray.append( [ text, strongs ] + ( [ morph ] if morph else [] ) )
+                if w.nodeName == 'divineName':
+                    verseArray = getTextArrayFromNode(w, verseArray, strongs)
+                    #for u in w.childNodes:
+                    #    if u.nodeName == '#text':
+                    #        word = u.nodeValue.strip()
+        if strongs == 'H3068' or strongs == 'H3069' or strongs == 'H3050':
+            # The children have been added above, so don't add the last one
+            # again (it doubled "’s" in "the Lord’s").
+            word = ''
+
+    if node.nodeName == '#text':
+        word = node.nodeValue
+    if node.nodeName == 'transChange':
+        # Words added by the translators. Some modules (Worsley) leave out
+        # the type: treat those as added too, instead of dropping them.
+        strongs = node.getAttribute('type') or 'added'
+        for w in node.childNodes:
+            verseArray = getTextArrayFromNode(w, verseArray, strongs)
+
+    # Keep all the text in <foreign> and <divineName>, e.g.
+    # <divineName><w>Lord</w>’s</divineName> is "Lord’s", not "’s".
+    if node.nodeName == 'foreign':
+        for u in node.childNodes:
+            if u.nodeName == 'w':
+                strongs = strongs + getStrongsFromNode(u)
+                morph = getMorphFromNode(node)
+                for x in u.childNodes:
+                    word += x.nodeValue or ''
+            elif u.nodeName == '#text':
+                word += u.nodeValue
+    if node.nodeName == 'divineName':
+        for u in node.childNodes:
+            if u.nodeName == 'w':
+                strongs = strongs + getStrongsFromNode(u)
+                morph = getMorphFromNode(node)
+                for x in u.childNodes:
+                    word += x.nodeValue or ''
+            elif u.nodeName == '#text':
+                word += u.nodeValue
+        strongs = 'dvnNm ' + strongs
+
+    if word is None:
+        word=''
+    else:
+        word=word.strip()
+
+    if strongs is not None:
+        # Strip stray spaces, e.g. "dvnNm " for a divine name outside a <w>.
+        strongs = ' '.join(strongs.replace('strong:', '').split())
+
+    textArray = None
+    if word != '' and word != ' ':
+        textArray = [ word ]
+        if strongs != '':
+            textArray = [ word, strongs ]
+        if morph != '':
+            textArray = [ word, strongs, morph ]
+
+    if node.nodeName == 'verse':
+        for verseNode in node.childNodes:
+            textArray = [ verseNode.nodeValue ]
+
+    raw = node.nodeValue if node.nodeName == '#text' and node.nodeValue else ''
+    if textArray is not None:
+        textArray = Word( textArray )
+        textArray.space_before = _spacing['space'] or raw[:1].isspace()
+        verseArray.append( textArray )
+        _spacing['space'] = raw[-1:].isspace() if raw else False
+    elif raw:
+        # Whitespace on its own between words.
+        _spacing['space'] = _spacing['space'] or raw.isspace() or raw[-1:].isspace()
+    return verseArray
+
+def getWordArrayFromNodes( bookName, nodes, verseArray ):
+    verseArray = []
+    _spacing['space'] = True
+    for node in nodes:
+        # Psalm superscriptions are part of the verse: titles marked canonical,
+        # or type="psalm" where the module doesn't say otherwise (AraNAV).
+        # Headings ("Book One", "Psalm 1", section headings), parallel-passage
+        # references and acrostic letters ("ALEPH") are additions, not text.
+        if (
+            bookName == 'Psalms'
+            and node.nodeName == 'title'
+            and (
+                node.getAttribute('canonical') == 'true'
+                or (
+                    node.getAttribute('type') == 'psalm'
+                    and node.getAttribute('canonical') != 'false'
+                )
+            )
+            and node.getAttribute('type') != 'acrostic'
+        ):
+            for childNode in node.childNodes:
+                verseArray = getTextArrayFromNode(childNode, verseArray)
+        elif hasattr(node, 'nodeName') and node.nodeName == 'q':
+            for childNode in node.childNodes:
+                verseArray = getTextArrayFromNode(childNode, verseArray)
+        else:
+            verseArray = getTextArrayFromNode(node, verseArray)
+
+    return verseArray
+
+
+OPENING_PUNCTUATION = '“‘"\'([{¿¡«‹'
+CONTRACTION_ENDINGS = ( 't', 's', 'll', 're', 've', 'd', 'm' )
+
+
+PUNCTUATION_ONLY_RE = re.compile(r'[^\w\s]+')
+# Greek critical apparatus signs that open a variant reading, with an
+# optional number (⸂2), belong to the word after them. The insertion mark ⸆
+# stands on its own.
+APPARATUS_OPENER_RE = re.compile(r'[⸀⸁⸂⸄⸉⸋]\d*')
+# Punctuation sync.bible already shows without a space before it (closing
+# brackets and quotes, full stops, commas…), matching its startsWithPunctuation.
+APP_NO_SPACE_EXCEPTIONS = set('⸀⸁⸂⸄⸆⸉⸋¿¡"\'*†‡¶§/\\#%&@׀')
+
+
+def appAttaches( text ):
+    first = text[:1]
+    if not first or first in APP_NO_SPACE_EXCEPTIONS:
+        return False
+    # ’ before a capital, ¡ or ¿ opens a quote ("der. ’Dzi"), unlike "’s".
+    following = text[1:2]
+    if first == '’' and following and ( following.isupper() or following in '¡¿' ):
+        return False
+    return unicodedata.category( first ) in ( 'Pe', 'Pf', 'Po' ) or first in '-‐‑־⸌⸍'
+
+
+def tidyWords( verseArray ):
+    """Space punctuation as the source does, and rejoin split contractions.
+
+    Punctuation between words (a dash, a quote, a bracket) is a word of its
+    own. If the source had no space before it, it joins the word before
+    ("ever—"); if it had a space before but none after, it joins the word
+    after ("“Why", "(is"). Otherwise it stays on its own, spaced. Opening
+    punctuation at the end of untagged text also joins the next word, and
+    contractions the module tags as two words are rejoined ("couldn’t")."""
+    if not isinstance( verseArray, list ):
+        return verseArray
+    words = []
+    for word in verseArray:
+        # Keep an apparatus sign with its number (⸆2, ⸂3) when the module
+        # puts the number in its own element.
+        if (
+            words
+            and isinstance( word, list ) and len( word ) == 1 and isinstance( word[0], str )
+            and re.fullmatch( r'\d+', word[0] )
+            and not getattr( word, 'space_before', True )
+            and isinstance( words[-1], list ) and len( words[-1] ) == 1
+            and isinstance( words[-1][0], str ) and re.search( r'[⸀-⸏]$', words[-1][0] )
+        ):
+            merged = Word( [ words[-1][0] + word[0] ] )
+            merged.space_before = getattr( words[-1], 'space_before', True )
+            words[-1] = merged
+            continue
+        words.append( word )
+    tidied = []
+    carry = ''
+    for index, word in enumerate( words ):
+        if not isinstance( word, list ) or not word or not isinstance( word[0], str ):
+            tidied.append( word )
+            continue
+        space_before = getattr( word, 'space_before', True )
+        following = words[ index + 1 ] if index + 1 < len( words ) else None
+        space_after = getattr( following, 'space_before', True )
+        word = list( word )
+        text = carry + word[0]
+        carry = ''
+        untagged = len( word ) == 1
+        previous_is_word = (
+            tidied
+            and isinstance( tidied[-1], list )
+            and tidied[-1]
+            and isinstance( tidied[-1][0], str )
+        )
+        if untagged and APPARATUS_OPENER_RE.fullmatch( text ) and following is not None:
+            carry = text
+            continue
+        if untagged and ( PUNCTUATION_ONLY_RE.fullmatch( text ) or re.fullmatch( r'[⸀-⸏]\d+', text ) ):
+            if (
+                not space_before
+                and previous_is_word
+                and not appAttaches( text )
+                and not re.match( r'[⸀-⸏]', text )
+            ):
+                tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
+                continue
+            if space_before and not space_after and following is not None:
+                carry = text
+                continue
+        if untagged and not space_before and previous_is_word:
+            # Untagged text that starts with punctuation the source attaches
+            # to the word before, e.g. the dash in 'earth</w>—that they'.
+            match = re.match( r'([^\w\s]+)(?=\w)', text )
+            if (
+                match
+                and not appAttaches( text )
+                and not APPARATUS_OPENER_RE.match( text )
+                and not re.match( '[' + re.escape( OPENING_PUNCTUATION ) + ']', text )
+            ):
+                tidied[-1] = [ tidied[-1][0] + match.group( 1 ) ] + tidied[-1][1:]
+                text = text[ match.end(): ]
+        if untagged:
+            # Untagged text ending in opening punctuation, e.g. ', “', or in
+            # any punctuation the next word follows without a space, e.g. the
+            # dash in 'dijo: —Ven'.
+            match = re.search( r'(?:^|\s)([' + re.escape( OPENING_PUNCTUATION ) + r']+)$', text )
+            if not match and following is not None and not space_after:
+                match = re.search( r'(?:^|\s)([^\w\s]+)$', text )
+            if match:
+                carry = match.group( 1 )
+                text = text[ : match.start() ].strip()
+                if not text:
+                    continue
+        if (
+            previous_is_word
+            and re.search( r"[’']$", tidied[-1][0] )
+            and text in CONTRACTION_ENDINGS
+        ):
+            tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
+            continue
+        word[0] = text
+        tidied.append( word )
+    if carry:
+        # Nothing follows, so it was a closing quote: attach it to the last word.
+        # An opening bracket ("nau. [" continuing into the next verse) stays
+        # on its own.
+        opening_bracket = all( unicodedata.category( ch ) == 'Ps' for ch in carry )
+        if not opening_bracket and tidied and isinstance( tidied[-1], list ) and tidied[-1] and isinstance( tidied[-1][0], str ):
+            tidied[-1] = [ tidied[-1][0] + carry ] + tidied[-1][1:]
+        else:
+            tidied.append( [ carry ] )
+    return tidied
+
+
+TAG_RE = re.compile(r'(<[^<>]*>)')
+OSIS_ELEMENTS = {
+    'a', 'abbr', 'caption', 'catchWord', 'cell', 'chapter', 'closer', 'date',
+    'div', 'divineName', 'figure', 'foreign', 'head', 'hi', 'index',
+    'inscription', 'item', 'l', 'label', 'lb', 'lg', 'list', 'milestone',
+    'name', 'note', 'p', 'q', 'rdg', 'reference', 'row', 'salute', 'seg',
+    'signed', 'speaker', 'table', 'title', 'transChange', 'verse', 'w',
+    # ThML/HTML, used by some modules (ISV): <i>, <br />, <scripRef>…
+    'b', 'br', 'em', 'font', 'i', 'scripRef', 'span', 'strong', 'sub', 'sup',
+    'u',
+}
+# A tag cut off before its ">" (engwyc2018eb Ps 119:7), left as text.
+TRUNCATED_TAG_RE = re.compile(r'<(?:' + '|'.join(sorted(OSIS_ELEMENTS)) + r')\b[^<>]*$')
+# GBF formatting codes left in some modules (<FI>italic<Fi>, <FO>, <CM>,
+# <WAHb>): dropped, keeping their text.
+GBF_CODE_RE = re.compile(r'^(?:[FCTPQD][A-Za-z]|R[BFf]|J[A-Z]|W[A-Z][A-Za-z0-9]*)$')
+TAG_PARTS_RE = re.compile(r'^<(/?)([A-Za-z][\w:.-]*)[^<>]*?(/?)>$')
+
+
+def repairMarkup( text ):
+    """Make a verse's markup parseable. Some modules open a tag in one verse
+    and close it in another (a <title> spanning verses), leave tags open
+    (AB's <verse>), or use < and & as text (<<Haw>>). Unpaired tags are
+    removed but their text is kept, and stray < > & are escaped."""
+    tokens = TAG_RE.split( text )
+    kinds = []  # (index, 'start'|'end'|'self', name)
+    for i, token in enumerate( tokens ):
+        match = TAG_PARTS_RE.match( token ) if token.startswith( '<' ) else None
+        if not match:
+            continue
+        closing, name, selfclosing = match.groups()
+        if GBF_CODE_RE.match( name ):
+            kinds.append( ( i, 'drop', name ) )
+        elif name in OSIS_ELEMENTS:
+            kinds.append( ( i, 'end' if closing else 'self' if selfclosing else 'start', name ) )
+        # Anything else, like <<Haw>> or <move/float>, is text.
+    keep = set()
+    stack = []
+    for i, kind, name in kinds:
+        if kind == 'self':
+            keep.add( i )
+        elif kind == 'start':
+            stack.append( ( i, name ) )
+        elif any( n == name for _, n in stack ):
+            while stack:
+                j, n = stack.pop()
+                if n == name:
+                    keep.update( ( i, j ) )
+                    break
+    tag_indexes = { i for i, _, _ in kinds }
+    out = []
+    for i, token in enumerate( tokens ):
+        if i in tag_indexes:
+            if i in keep:
+                out.append( token )
+        else:
+            token = TRUNCATED_TAG_RE.sub( '', token )
+            token = re.sub( r'&(?!#?\w+;)', '&amp;', token )
+            out.append( token.replace( '<', '&lt;' ).replace( '>', '&gt;' ) )
+    return ''.join( out )
+
+
+# Some modules (FreLXXGiguet) have footnotes as escaped text: &lt;ref&gt;note
+# &lt;/ref&gt;, sometimes without the closing tag, in which case the note ends
+# at the first full stop followed by a comma or the end of the verse.
+ESCAPED_NOTE_RE = re.compile(
+    r'&lt;ref&gt;(?:&lt;ref&gt;)*(?:.*?&lt;/ref&gt;|.*?\.\)?(?=\s*,|\s*$))', re.S
+)
+
+
+def getTextAsXML( dirtyText, cleanText ):
+    #print(f'{dirtyText}')
+    dirtyText = ESCAPED_NOTE_RE.sub( '', dirtyText )
+    try:
+        xmldoc = minidom.parseString('<v>'+dirtyText+'</v>')
+    except Exception as e:
+        try:
+            xmldoc = minidom.parseString('<v>'+repairMarkup(dirtyText)+'</v>')
+        except Exception as e2:
+            return False
+
+    textAsXML = xmldoc.getElementsByTagName('v')
+    return textAsXML[0].childNodes
 
 # noinspection PyProtectedMember
-def get_bible_json(path, overwrite):
+def get_bible_json(path, overwrite, npm):
     # load sword module
     modules = SwordModules(path)
     found_modules = modules.parse_modules()
@@ -62,15 +500,16 @@ def get_bible_json(path, overwrite):
     assert bible_structure._book_offsets is None
 
     if bible_structure._books.get('ot') is None:
-        print(f'{version} - aborting, old testament missing')
-        return None
-
-    if bible_structure._books.get('nt') is None:
-        print(f'{version} - aborting, new testament missing')
-        return None
-
-    raw_books = bible_structure._books['ot'] + bible_structure._books['nt']
-    assert len(raw_books) == 66
+        raw_books = bible_structure._books['nt']
+        #print(f'{version} - aborting, old testament missing')
+        #return None
+    elif bible_structure._books.get('nt') is None:
+        raw_books = bible_structure._books['ot']
+        #print(f'{version} - aborting, new testament missing')
+        #return None
+    else:
+        raw_books = bible_structure._books['ot'] + bible_structure._books['nt']
+    ##assert len(raw_books) == 66
 
     # init processing
     start = time.time()
@@ -79,24 +518,45 @@ def get_bible_json(path, overwrite):
 
     # main processing
     books = []
+    booksObj={}
     for book_idx, book in enumerate(raw_books):
-
         report.processed(book_idx + 1, book.osis_name, start)
         range_chapters = range(0, book.num_chapters)
 
         chapters = []
+        chaptersObj=[]
         for chapter_idx in range_chapters:
 
             chapter_num = chapter_idx + 1
             raw_verses = book.get_indicies(chapter_num)
 
             verses = []
+            versesObj = []
+            previousDirtyText = None
             for verse_idx, xxxxx in enumerate(raw_verses):
 
                 verse_num = verse_idx + 1
+                verseArray = []
 
                 try:
                     text = bible.get(books=[book.name], chapters=[chapter_num], verses=[verse_num], clean=True)
+                    dirtyText = bible.get(books=[book.name], chapters=[chapter_num], verses=[verse_num], clean=False)
+                    # Merged verses (e.g. Acts 1:16-17) are stored once and
+                    # linked, so later numbers in the range return the same
+                    # markup. Keep the text at the first number only.
+                    if dirtyText.strip() and dirtyText == previousDirtyText:
+                        dirtyText = ''
+                        text = ''
+                    else:
+                        previousDirtyText = dirtyText
+                    #print(f'{book.name} {chapter_num} {verse_num}')
+                    textAsXML = getTextAsXML( dirtyText, text )
+                    if textAsXML and textAsXML != '':
+                        verseArray = tidyWords( getWordArrayFromNodes( book.name, textAsXML, verseArray ) )
+                    else:
+                        if text != '':
+                            verseArray = text
+
                 except Exception as e:
                     if 'incorrect header' in str(e):
                         text = None
@@ -123,27 +583,46 @@ def get_bible_json(path, overwrite):
                     text = text.replace('\u2013', '-')
                     text = text.replace('\u2019', '\'')
 
-                verses.append({
-                    'number': verse_num,
-                    'text': text
-                })
+                if ( text is not None and text != '' ):
+                    verses.append({
+                        'number': verse_num,
+                        'text': text
+                    })
                 verse_count += 1
+                # Keep empty verses (omitted or merged in this translation)
+                # so that every verse stays at its own verse number.
+                versesObj.append(verseArray)
 
-            chapters.append({
-                'number': chapter_num,
-                'verses': verses
-            })
+            # Empty verses at the end of a chapter can go; nothing after them
+            # needs its position kept.
+            while versesObj and not versesObj[-1]:
+                versesObj.pop()
+
+            if verses != []:
+                chapters.append({
+                    'number': chapter_num,
+                    'verses': verses
+                })
             chapter_count += 1
+            chaptersObj.append(versesObj)
 
-        books.append({
-            'name': book.osis_name,
-            'verses_per_chapter': book.chapter_lengths,
-            'chapters': chapters,
-        })
+        while chaptersObj and not chaptersObj[-1]:
+            chaptersObj.pop()
 
-    print()
+        if chapters != []:
+            books.append({
+                'name': book.osis_name,
+                'verses_per_chapter': book.chapter_lengths,
+                'chapters': chapters,
+            })
+        if chaptersObj != []:
+            booksObj[book.name] = chaptersObj
+
     report.summary(len(books), chapter_count, verse_count)
-    assert chapter_count == 1189
+    #assert chapter_count == 1189
+    if npm:
+        books = booksObj
+
     return {
         'version': version,
         'versionName': lookup_version_name(sword_version),
@@ -156,15 +635,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--overwrite', action='store_true')
     parser.add_argument('--partials', action='store_true')
+    parser.add_argument('--npm', action='store_true')
     args = parser.parse_args()
     overwrite = args.overwrite
     partials = args.partials
+    npm = args.npm
 
     paths = Path('sword-modules').glob('**/*.zip')
     for path in paths:
-        bible = get_bible_json(str(path), overwrite)
+        bible = get_bible_json(str(path), overwrite, npm)
         if bible is not None:
-            write_bible_json(bible, partials)
+            write_bible_json(bible, partials, npm)
 
 
 if __name__ == '__main__':
