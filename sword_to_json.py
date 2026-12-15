@@ -47,7 +47,8 @@ def getStrongsFromNode(node):
             try:
                 lemma.index('lemma')
             except:
-                lemmaArray.append(lemma.replace('strong:H0', 'H').replace('strong:G','G'))
+                # Some modules pad numbers with several zeros: H00776.
+                lemmaArray.append(re.sub(r'^strong:([GH])0+(?=\d)', r'\1', lemma))
 
         return ' '.join(lemmaArray)
     except:
@@ -153,7 +154,7 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
     if node.nodeName == 'foreign':
         for u in node.childNodes:
             if u.nodeName == 'w':
-                strongs = strongs + getStrongsFromNode(u)
+                strongs = ' '.join(s for s in (strongs, getStrongsFromNode(u)) if s)
                 morph = getMorphFromNode(node)
                 for x in u.childNodes:
                     word += x.nodeValue or ''
@@ -162,7 +163,7 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
     if node.nodeName == 'divineName':
         for u in node.childNodes:
             if u.nodeName == 'w':
-                strongs = strongs + getStrongsFromNode(u)
+                strongs = ' '.join(s for s in (strongs, getStrongsFromNode(u)) if s)
                 morph = getMorphFromNode(node)
                 for x in u.childNodes:
                     word += x.nodeValue or ''
