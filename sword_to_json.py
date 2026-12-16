@@ -203,7 +203,37 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         _spacing['space'] = _spacing['space'] or raw.isspace() or raw[-1:].isspace()
     return verseArray
 
-def getWordArrayFromNodes( bookName, nodes, verseArray ):
+# Psalms with no title of their own in Hebrew.
+UNTITLED_PSALMS = {
+    1, 2, 10, 33, 43, 71, 91, 93, 94, 95, 96, 97, 99, 104, 105, 106, 107, 111,
+    112, 113, 114, 115, 116, 117, 118, 119, 135, 136, 137, 146, 147, 148, 149,
+    150,
+}
+# These modules mark the psalms' own titles ("A psalm of David, when he fled
+# from Absalom") as if they were headings added by the publisher.
+TITLES_AS_HEADINGS = {
+    'GerTafel', 'Kekchi', 'Noyes', 'acuNT2008eb', 'asmfb2017eb',
+    'engT4T2014eb', 'gri1998eb', 'hmo1994eb', 'ify2009eb', 'izz2014eb',
+    'kbq2014eb', 'kyg2001eb', 'lcp2018eb', 'mdyeth2015eb', 'rop2018eb',
+    'spapddpt2022eb', 'tam2008eb', 'tbgN2009eb', 'tczchongthu2020eb',
+    'tdx2023eb', 'wnc2001eb',
+}
+# These do the same, but only in one psalm.
+TITLE_AS_HEADING_PSALMS = {
+    'ben2006eb': 17, 'pesOPV1895eb': 138, 'vieovcb2015eb': 17,
+}
+
+
+def hasPsalmTitleAsHeading( module, psalm ):
+    if module == 'xtn2016eb' and psalm not in UNTITLED_PSALMS:
+        # Marks them as references to parallel passages instead.
+        return 'parallel'
+    return (
+        module in TITLES_AS_HEADINGS and psalm not in UNTITLED_PSALMS
+    ) or TITLE_AS_HEADING_PSALMS.get( module ) == psalm
+
+
+def getWordArrayFromNodes( bookName, nodes, verseArray, keep_headings=False ):
     verseArray = []
     _spacing['space'] = True
     for node in nodes:
@@ -219,6 +249,14 @@ def getWordArrayFromNodes( bookName, nodes, verseArray ):
                 or (
                     node.getAttribute('type') == 'psalm'
                     and node.getAttribute('canonical') != 'false'
+                )
+                or (
+                    keep_headings == 'parallel'
+                    and node.getAttribute('type') == 'parallel'
+                )
+                or (
+                    keep_headings is True
+                    and node.getAttribute('type') not in ( 'parallel', 'scope', 'chapter' )
                 )
             )
             and node.getAttribute('type') != 'acrostic'
@@ -553,7 +591,12 @@ def get_bible_json(path, overwrite, npm):
                     #print(f'{book.name} {chapter_num} {verse_num}')
                     textAsXML = getTextAsXML( dirtyText, text )
                     if textAsXML and textAsXML != '':
-                        verseArray = tidyWords( getWordArrayFromNodes( book.name, textAsXML, verseArray ) )
+                        keep_headings = (
+                            book.name == 'Psalms'
+                            and verse_num == 1
+                            and hasPsalmTitleAsHeading( sword_version, chapter_num )
+                        )
+                        verseArray = tidyWords( getWordArrayFromNodes( book.name, textAsXML, verseArray, keep_headings ) )
                     else:
                         if text != '':
                             verseArray = text
