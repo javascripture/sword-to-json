@@ -34,12 +34,19 @@ class StrongsNumbers(unittest.TestCase):
             [['Resist', 'G436 G1161']],
         )
 
-    def test_numbers_joined_by_a_comma_lose_their_zeros(self):
-        # From francl2022eb 1 Timothy 5:18.
-        self.assertEqual(
-            words('<w lemma="strong:G3588,G0846">son</w>'),
-            [['son', 'G3588,G846']],
-        )
+    def test_numbers_joined_by_a_comma_are_separated(self):
+        for lemma, expected in (
+            # From francl2022eb 1 Timothy 5:18.
+            ('strong:G3588,G0846', 'G3588 G846'),
+            # With a space too, as in hlt2018eb Judges 1:14.
+            ('strong:H5496, H9999', 'H5496 H9999'),
+            ('strong:H01004, strong:H0001', 'H1004 H1'),
+        ):
+            with self.subTest(lemma=lemma):
+                self.assertEqual(
+                    words(f'<w lemma="{lemma}">word</w>'),
+                    [['word', expected]],
+                )
 
     def test_the_prefix_can_have_a_capital(self):
         # From SpaRV1909 Genesis 1:1.
