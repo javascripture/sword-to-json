@@ -32,7 +32,7 @@ If our examples don't offer the translation you want, you can use `sword-to-json
 
 (1) Install [Python 3.6 or higher](https://www.python.org/downloads "Jesus loves you")
 
-(2) Git clone this repo .. `git clone git@github.com:danday74/sword-to-json.git`
+(2) Git clone this repo .. `git clone https://github.com/javascripture/sword-to-json.git`
 
 (3) Move to the root folder .. `cd sword-to-json`
 
@@ -62,9 +62,31 @@ At step (6) above you can run any of the following:
 
 `python sword_to_json.py --partials` Creates JSON and partial JSON for sword modules, skipping as above
 
+`python sword_to_json.py --npm` Creates JSON in the format used by [sync.bible](https://github.com/syncbible/sync.bible), with each verse as a list of words and their Strong's numbers, skipping as above
+
 *NOTE: Partial JSON only shows some of the bible data and is pretty printed. Its sole purpose is to help you understand the structure of the JSON and is otherwise useless.*
 
 `python sword_to_json.py --overwrite --partials` Creates JSON and partial JSON for sword modules without skipping
+
+
+
+<br>
+
+## sync.bible
+
+This is a copy of [danday74/sword-to-json](https://github.com/danday74/sword-to-json) with many fixes, used to make the Bibles in [sync.bible](https://github.com/syncbible/sync.bible). To convert one for it, run:
+
+`python sword_to_json.py --overwrite --npm`
+
+Some Bibles need more steps after this. See [sync.bible's guide](https://github.com/syncbible/sync.bible/blob/main/docs/bibles.md).
+
+
+
+<br>
+
+## Tests
+
+`python -m unittest`
 
 
 
