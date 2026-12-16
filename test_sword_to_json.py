@@ -1,6 +1,11 @@
 import unittest
 
-from sword_to_json import getTextAsXML, getWordArrayFromNodes, tidyWords
+from sword_to_json import (
+    getTextAsXML,
+    getWordArrayFromNodes,
+    hasPsalmTitleAsHeading,
+    tidyWords,
+)
 
 
 def words(markup):
@@ -68,6 +73,48 @@ class StrongsNumbers(unittest.TestCase):
             )),
             [['Yahweh—', 'H3068'], ['instead', 'H8478']],
         )
+
+
+class PsalmTitles(unittest.TestCase):
+    # From spapddpt2022eb, Psalm 3:1.
+    markup = (
+        '<title canonical="false" type="sub">Salmo de David</title>'
+        '<title type="parallel">(2 Samuel 15:13)</title>'
+        'cómo se multiplicaron'
+    )
+
+    def words(self, **options):
+        nodes = getTextAsXML(self.markup, '')
+        return getWordArrayFromNodes('Psalms', nodes, [], **options)
+
+    def test_headings_are_left_out(self):
+        self.assertEqual(self.words(), [['cómo se multiplicaron']])
+
+    def test_titles_marked_as_headings_can_be_kept(self):
+        self.assertEqual(
+            self.words(keep_headings=True),
+            [['Salmo de David'], ['cómo se multiplicaron']],
+        )
+
+    def test_titles_marked_as_parallel_passages_can_be_kept(self):
+        # As in xtn2016eb, where the other title is an added heading.
+        self.assertEqual(
+            self.words(keep_headings='parallel'),
+            [['(2 Samuel 15:13)'], ['cómo se multiplicaron']],
+        )
+        self.assertEqual(hasPsalmTitleAsHeading('xtn2016eb', 3), 'parallel')
+
+    def test_only_psalms_with_a_title_keep_it(self):
+        self.assertTrue(hasPsalmTitleAsHeading('spapddpt2022eb', 3))
+        # Psalm 1 has no title in Hebrew, so its heading is an addition.
+        self.assertFalse(hasPsalmTitleAsHeading('spapddpt2022eb', 1))
+
+    def test_other_modules_are_unaffected(self):
+        self.assertFalse(hasPsalmTitleAsHeading('engbsb2020eb', 3))
+
+    def test_modules_that_mark_one_title_wrongly(self):
+        self.assertTrue(hasPsalmTitleAsHeading('ben2006eb', 17))
+        self.assertFalse(hasPsalmTitleAsHeading('ben2006eb', 3))
 
 
 if __name__ == '__main__':
