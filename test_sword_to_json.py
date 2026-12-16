@@ -34,6 +34,30 @@ class StrongsNumbers(unittest.TestCase):
             [['Resist', 'G436 G1161']],
         )
 
+    def test_numbers_joined_by_a_comma_lose_their_zeros(self):
+        # From francl2022eb 1 Timothy 5:18.
+        self.assertEqual(
+            words('<w lemma="strong:G3588,G0846">son</w>'),
+            [['son', 'G3588,G846']],
+        )
+
+    def test_the_prefix_can_have_a_capital(self):
+        # From SpaRV1909 Genesis 1:1.
+        self.assertEqual(
+            words(
+                '<w lemma="Strong:H7225">En el principio</w> '
+                '<w lemma="Strong:H0430">Dios</w>'
+            ),
+            [['En el principio', 'H7225'], ['Dios', 'H430']],
+        )
+
+    def test_a_word_with_no_number_keeps_its_zero(self):
+        # From ChiUn Genesis 2:9.
+        self.assertEqual(
+            words('<w lemma="strong:H06779 strong:H0">使</w>'),
+            [['使', 'H6779 H0']],
+        )
+
     def test_zeros_inside_and_at_the_end_are_kept(self):
         self.assertEqual(
             words('<w lemma="strong:H0430 strong:H02009">word</w>'),

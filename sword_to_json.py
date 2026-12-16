@@ -47,8 +47,12 @@ def getStrongsFromNode(node):
             try:
                 lemma.index('lemma')
             except:
+                # SpaRV1909 has a capital: Strong:H0430.
+                lemma = re.sub(r'^Strong:', 'strong:', lemma)
                 # Some modules pad numbers with several zeros: H00776.
-                lemmaArray.append(re.sub(r'^strong:([GH])0+(?=\d)', r'\1', lemma))
+                lemma = re.sub(r'^strong:([GH])0+(?=\d)', r'\1', lemma)
+                # And some join them with commas: G3588,G0846.
+                lemmaArray.append(re.sub(r',([GH])0+(?=\d)', r',\1', lemma))
 
         return ' '.join(lemmaArray)
     except:
