@@ -59,7 +59,8 @@ def withStrongs(token, strongs):
     lemma = ' '.join(lemmaParts(token)[1] + list(strongs))
     if not lemma and not any(value is not None for value in rest):
         return [text]
-    return [text, lemma or None] + rest
+    # An empty label, not null, before the grammar, as the converter writes it.
+    return [text, lemma] + rest
 
 
 def stripVerse(verse):
