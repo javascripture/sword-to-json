@@ -48,6 +48,33 @@ class StrongsNumbers(unittest.TestCase):
                     [['word', expected]],
                 )
 
+    def test_numbers_joined_by_a_plus_are_separated(self):
+        for lemma, expected in (
+            # From myajvb1840eb 1 Kings 15:7 and Genesis 41:11.
+            ('strong:H5612+1697', 'H5612 H1697'),
+            ('strong:H589+9999+1931', 'H589 H9999 H1931'),
+        ):
+            with self.subTest(lemma=lemma):
+                self.assertEqual(
+                    words(f'<w lemma="{lemma}">word</w>'),
+                    [['word', expected]],
+                )
+
+    def test_a_number_without_a_letter_takes_the_one_before(self):
+        for lemma, expected in (
+            # From GerSch Genesis 1:23 and Matthew 14:21.
+            ('strong:H2549 strong:3117', 'H2549 H3117'),
+            ('strong:G4000 strong:435', 'G4000 G435'),
+            ('strong:H02568 strong:03967', 'H2568 H3967'),
+            # Only a letter from the same word.
+            ('strong:3117', '3117'),
+        ):
+            with self.subTest(lemma=lemma):
+                self.assertEqual(
+                    words(f'<w lemma="{lemma}">word</w>'),
+                    [['word', expected]],
+                )
+
     def test_the_prefix_can_have_a_capital(self):
         # From SpaRV1909 Genesis 1:1.
         self.assertEqual(

@@ -43,16 +43,26 @@ def getStrongsFromNode(node):
     try:
         lemmaString = node.attributes['lemma']
         lemmaArray=[]
-        # Some modules join numbers with commas: G3588,G0846.
-        for lemma in re.split(r'[ ,]+', lemmaString.value):
+        letter = ''
+        # Some modules join numbers with commas or "+": G3588,G0846 and
+        # H5612+1697 (myajvb1840eb).
+        for lemma in re.split(r'[ ,+]+', lemmaString.value):
             try:
                 lemma.index('lemma')
             except:
                 # SpaRV1909 has a capital: Strong:H0430.
                 lemma = re.sub(r'^Strong:', 'strong:', lemma)
+                # A number without a letter takes the one before it in the
+                # word: strong:H2549 strong:3117 in GerSch, and H5612+1697.
+                if letter:
+                    lemma = re.sub(r'^(?:strong:)?(?=\d+$)', letter, lemma)
                 # Some modules pad numbers with several zeros: H00776.
                 # Only the first of those joined with commas has a prefix.
-                lemmaArray.append(re.sub(r'^(?:strong:)?([GH])0+(?=\d)', r'\1', lemma))
+                lemma = re.sub(r'^(?:strong:)?([GH])0+(?=\d)', r'\1', lemma)
+                match = re.match(r'^(?:strong:)?([GH])\d', lemma)
+                if match:
+                    letter = match.group(1)
+                lemmaArray.append(lemma)
 
         return ' '.join(lemmaArray)
     except:
