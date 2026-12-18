@@ -64,6 +64,8 @@ At step (6) above you can run any of the following:
 
 `python sword_to_json.py --npm` Creates JSON in the format used by [sync.bible](https://github.com/syncbible/sync.bible), with each verse as a list of words and their Strong's numbers, skipping as above
 
+`python sword_to_json.py --npm --no-strongs` As above, but leaves out the Strong's numbers, keeping the words, labels such as `added`, and the grammar. Use it for modules whose numbers are wrong, such as eBible's that were tagged by machine. It applies to every module in `sword-modules`
+
 *NOTE: Partial JSON only shows some of the bible data and is pretty printed. Its sole purpose is to help you understand the structure of the JSON and is otherwise useless.*
 
 `python sword_to_json.py --overwrite --partials` Creates JSON and partial JSON for sword modules without skipping

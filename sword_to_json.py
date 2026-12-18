@@ -570,8 +570,26 @@ def getTextAsXML( dirtyText, cleanText ):
     textAsXML = xmldoc.getElementsByTagName('v')
     return textAsXML[0].childNodes
 
+STRONGS_NUMBER_RE = re.compile(r'^[GH]\d+[a-z]?$')
+
+
+def withoutStrongs( verseArray ):
+    """The verse without its Strong's numbers, for --no-strongs. Other labels
+    (added, dvnNm) and the grammar are kept."""
+    if not isinstance( verseArray, list ):
+        return verseArray
+    words = []
+    for word in verseArray:
+        if isinstance( word, list ) and len( word ) > 1:
+            labels = ' '.join( l for l in word[1].split() if not STRONGS_NUMBER_RE.match( l ) )
+            grammar = word[2:]
+            word = [ word[0], labels ] + grammar if labels or grammar else [ word[0] ]
+        words.append( word )
+    return words
+
+
 # noinspection PyProtectedMember
-def get_bible_json(path, overwrite, npm):
+def get_bible_json(path, overwrite, npm, strongs=True):
     # load sword module
     modules = SwordModules(path)
     found_modules = modules.parse_modules()
@@ -717,6 +735,8 @@ def get_bible_json(path, overwrite, npm):
                 verse_count += 1
                 # Keep empty verses (omitted or merged in this translation)
                 # so that every verse stays at its own verse number.
+                if not strongs:
+                    verseArray = withoutStrongs( verseArray )
                 versesObj.append(verseArray)
 
             # Empty verses at the end of a chapter can go; nothing after them
@@ -762,6 +782,8 @@ def main():
     parser.add_argument('--overwrite', action='store_true')
     parser.add_argument('--partials', action='store_true')
     parser.add_argument('--npm', action='store_true')
+    # For modules whose numbers are wrong, such as eBible's tagged by machine.
+    parser.add_argument('--no-strongs', action='store_true', help="leave out the Strong's numbers")
     args = parser.parse_args()
     overwrite = args.overwrite
     partials = args.partials
@@ -769,7 +791,7 @@ def main():
 
     paths = Path('sword-modules').glob('**/*.zip')
     for path in paths:
-        bible = get_bible_json(str(path), overwrite, npm)
+        bible = get_bible_json(str(path), overwrite, npm, strongs=not args.no_strongs)
         if bible is not None:
             write_bible_json(bible, partials, npm)
 

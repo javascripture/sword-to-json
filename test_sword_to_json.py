@@ -5,6 +5,7 @@ from sword_to_json import (
     getTextAsXML,
     getWordArrayFromNodes,
     hasPsalmTitleAsHeading,
+    withoutStrongs,
     tidyWords,
 )
 
@@ -347,6 +348,32 @@ class PsalmTitles(unittest.TestCase):
     def test_modules_that_mark_one_title_wrongly(self):
         self.assertTrue(hasPsalmTitleAsHeading('ben2006eb', 17))
         self.assertFalse(hasPsalmTitleAsHeading('ben2006eb', 3))
+
+
+
+class WithoutStrongs(unittest.TestCase):
+    # For modules tagged by machine, whose numbers are wrong (--no-strongs).
+    def test_numbers_are_removed(self):
+        self.assertEqual(
+            withoutStrongs([['In', 'H7225'], ['the beginning', 'H7225 H0'], ['God', 'H2050b']]),
+            [['In'], ['the beginning'], ['God']],
+        )
+
+    def test_other_labels_are_kept(self):
+        self.assertEqual(
+            withoutStrongs([['Lord', 'dvnNm H3068'], ['and', 'added H430'], ['so', 'added']]),
+            [['Lord', 'dvnNm'], ['and', 'added'], ['so', 'added']],
+        )
+
+    def test_grammar_is_kept(self):
+        self.assertEqual(
+            withoutStrongs([['created', 'H1254', 'TH8804'], ['λόγος', 'G3056', 'N-NSM']]),
+            [['created', '', 'TH8804'], ['λόγος', '', 'N-NSM']],
+        )
+
+    def test_words_without_numbers_are_unchanged(self):
+        self.assertEqual(withoutStrongs([['.'], ['word']]), [['.'], ['word']])
+        self.assertEqual(withoutStrongs('plain text'), 'plain text')
 
 
 if __name__ == '__main__':
