@@ -403,7 +403,13 @@ def getWordArrayFromNodes( bookName, nodes, verseArray, keep_headings=False ):
     verseArray = []
     _spacing.clear()
     _spacing['space'] = True
+    after_acrostic = False
     for node in nodes:
+        # The full stop after an acrostic letter (DutSVVA Psalm 25:2,
+        # "<title type="acrostic">Beth</title>. Mijn") goes with the letter.
+        if after_acrostic and node.nodeType == node.TEXT_NODE:
+            node.nodeValue = re.sub( r'^\s*\.', '', node.nodeValue )
+        after_acrostic = node.nodeName == 'title' and node.getAttribute('type') == 'acrostic'
         # Psalm superscriptions are part of the verse: titles marked canonical,
         # or type="psalm" where the module doesn't say otherwise (AraNAV).
         # Headings ("Book One", "Psalm 1", section headings), parallel-passage
