@@ -49,6 +49,65 @@ class StrongsNumbers(unittest.TestCase):
                     [['word', expected]],
                 )
 
+    def test_numbers_joined_by_a_plus_are_separated(self):
+        for lemma, expected in (
+            # From myajvb1840eb 1 Kings 15:7 and Genesis 41:11.
+            ('strong:H5612+1697', 'H5612 H1697'),
+            ('strong:H589+9999+1931', 'H589 H9999 H1931'),
+        ):
+            with self.subTest(lemma=lemma):
+                self.assertEqual(
+                    words(f'<w lemma="{lemma}">word</w>'),
+                    [['word', expected]],
+                )
+
+    def test_a_number_without_a_letter_takes_the_one_before(self):
+        for lemma, expected in (
+            # From GerSch Genesis 1:23 and Matthew 14:21.
+            ('strong:H2549 strong:3117', 'H2549 H3117'),
+            ('strong:G4000 strong:435', 'G4000 G435'),
+            ('strong:H02568 strong:03967', 'H2568 H3967'),
+            # Only a letter from the same word.
+            ('strong:3117', '3117'),
+        ):
+            with self.subTest(lemma=lemma):
+                self.assertEqual(
+                    words(f'<w lemma="{lemma}">word</w>'),
+                    [['word', expected]],
+                )
+
+    def test_grammar_codes_go_with_the_grammar(self):
+        # Strong's dictionaries end at H8674 and G5624: higher numbers are
+        # codes for the grammar, which the KJV keeps in the third field.
+        for markup, expected in (
+            # From DutSVVA Genesis 1:1.
+            ('<w lemma="strong:H1254 strong:H8804">schiep</w>',
+             ['schiep', 'H1254', 'TH8804']),
+            # They go before the word's other grammar.
+            ('<w lemma="strong:G1080 strong:G5656" morph="robinson:V-AAI">生</w>',
+             ['生', 'G1080', 'TG5656 V-AAI']),
+            # A word with only a code, as in ChiUn.
+            ('<w lemma="strong:H8799">了</w>', ['了', '', 'TH8799']),
+            # From GerSch Genesis 41:34, where the code has no letter.
+            ('<w lemma="strong:H2567 strong:8765">fünften</w>',
+             ['fünften', 'H2567', 'TH8765']),
+            ('<w lemma="strong:H2568 strong:H3027 strong:H7235 strong:H8799">fünfmal</w>',
+             ['fünfmal', 'H2568 H3027 H7235', 'TH8799']),
+            # The last numbers in the dictionaries, and ChiUn's prefixes.
+            ('<w lemma="strong:H8674 strong:G5624">word</w>',
+             ['word', 'H8674 G5624']),
+            ('<w lemma="strong:H9002 strong:H7225">起初</w>',
+             ['起初', 'H9002 H7225']),
+        ):
+            with self.subTest(markup=markup):
+                self.assertEqual(words(markup), [expected])
+
+    def test_grammar_codes_in_foreign_text_are_kept(self):
+        self.assertEqual(
+            words('<foreign><w lemma="strong:G2036 strong:G5627">said</w></foreign>'),
+            [['said', 'G2036', 'TG5627']],
+        )
+
     def test_the_prefix_can_have_a_capital(self):
         # From SpaRV1909 Genesis 1:1.
         self.assertEqual(
