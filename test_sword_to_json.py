@@ -444,6 +444,22 @@ class CopyStrongs(unittest.TestCase):
     """--strongs-from, ported from sync.bible's scripts/fix-ebible-strongs.js
     --from, with its tests."""
 
+    def test_a_word_with_grammar_but_no_number_has_an_empty_label(self):
+        # As the converter writes it, never null.
+        old = oldWords([['God', 'H430']])
+        self.assertEqual(
+            transferVerse([['And', 'H1', 'CONJ'], ['God', 'H2', 'N']], old)['verse'],
+            [['And', '', 'CONJ'], ['God', 'H430', 'N']],
+        )
+
+    def test_a_word_with_another_reading_but_no_number_has_an_empty_label(self):
+        old = oldWords([['God', 'H430']])
+        reading = [{'replaces': 1, 'words': [['At first']]}]
+        self.assertEqual(
+            transferVerse([['In the beginning', '', '', reading], ['God']], old)['verse'],
+            [['In the beginning', '', '', reading], ['God', 'H430']],
+        )
+
     def test_numbers_lose_leading_zeros(self):
         self.assertEqual(normaliseStrongs('H0430'), 'H430')
         self.assertEqual(normaliseStrongs('g25'), 'G25')
