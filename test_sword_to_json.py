@@ -338,9 +338,30 @@ class PsalmTitles(unittest.TestCase):
         self.assertEqual(hasPsalmTitleAsHeading('xtn2016eb', 3), 'parallel')
 
     def test_only_psalms_with_a_title_keep_it(self):
-        self.assertTrue(hasPsalmTitleAsHeading('spapddpt2022eb', 3))
-        # Psalm 1 has no title in Hebrew, so its heading is an addition.
-        self.assertFalse(hasPsalmTitleAsHeading('spapddpt2022eb', 1))
+        self.assertIs(hasPsalmTitleAsHeading('spapddpt2022eb', 3), True)
+        # Psalm 1 has no title in Hebrew, so its heading is an addition,
+        # unless it's translated from the Hebrew text (see below).
+        self.assertEqual(hasPsalmTitleAsHeading('spapddpt2022eb', 1), 'tagged')
+
+    def test_modules_that_mark_titles_as_headings(self):
+        for module in ('JapKougo', 'NorthernAzeri', 'SpaRV1909'):
+            with self.subTest(module=module):
+                self.assertIs(hasPsalmTitleAsHeading(module, 3), True)
+
+    def test_untitled_psalms_keep_a_heading_with_strongs_numbers(self):
+        # SpaRV1909 Psalm 111:1: "Aleluya" is the Hebrew's first word, and
+        # has its Strong's numbers, but is marked as a heading.
+        markup = (
+            '<title><w lemma="strong:H1984 strong:H3050">Aleluya</w>.</title> '
+            '<w lemma="Strong:H3034">ALABARÉ</w>'
+        )
+        self.assertEqual(
+            getWordArrayFromNodes('Psalms', getTextAsXML(markup, ''), [], 'tagged'),
+            [['Aleluya', 'H1984 H3050'], ['.'], ['ALABARÉ', 'H3034']],
+        )
+
+    def test_untitled_psalms_leave_out_other_headings(self):
+        self.assertEqual(self.words(keep_headings='tagged'), [['cómo se multiplicaron']])
 
     def test_other_modules_are_unaffected(self):
         self.assertFalse(hasPsalmTitleAsHeading('engbsb2020eb', 3))
