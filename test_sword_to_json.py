@@ -482,5 +482,139 @@ class CopyStrongs(unittest.TestCase):
         self.assertEqual(result, {'matched': 2, 'words': 3, 'unmatchedVerses': 1})
 
 
+def x1(markup):
+    return f'<seg subType="x-1" type="x-variant">{markup}</seg>'
+
+
+def x2(markup):
+    return f'<seg subType="x-2" type="x-variant">{markup}</seg>'
+
+
+class VariantReadings(unittest.TestCase):
+    """SWORD marks a module's main reading x-1, and another reading x-2. The
+    other reading goes in a fourth item of the main reading's last word:
+    {"replaces": how many words, ending with this one, it's instead of,
+    "words": its words}. 0 means it's an addition after this word."""
+
+    def test_a_word_with_another_reading(self):
+        # WHNU Matthew 1:9.
+        markup = (
+            '<w lemma="strong:G3588" morph="robinson:T-ASM">τον</w> '
+            + x1('<w lemma="strong:G881" morph="robinson:N-PRI">αχας</w> ')
+            + x2('<w lemma="strong:G881" morph="robinson:N-PRI">αχαζ</w> ')
+            + '<w lemma="strong:G1161" morph="robinson:CONJ">δε</w>'
+        )
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [
+                ['τον', 'G3588', 'T-ASM'],
+                ['αχας', 'G881', 'N-PRI', [{'replaces': 1, 'words': [['αχαζ', 'G881', 'N-PRI']]}]],
+                ['δε', 'G1161', 'CONJ'],
+            ],
+        )
+
+    def test_a_reading_of_several_words(self):
+        # Vulgate Psalm 1:1: the Gallican Psalter, then Jerome's from the
+        # Hebrew, with a note that is left out like any other.
+        markup = (
+            x1('beatus vir <transChange type="added">et</transChange> qui ')
+            + ' '
+            + x2('<note placement="foot">Hebrew translation from Jerom</note>beatus vir qui ')
+        )
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [
+                ['beatus vir'],
+                ['et', 'added'],
+                ['qui', '', '', [{'replaces': 3, 'words': [['beatus vir qui']]}]],
+            ],
+        )
+
+    def test_an_addition(self):
+        # CzeCEP Luke 4:4 has another reading with no main reading.
+        markup = 'jenom chlebem' + x2(', ale každým slovem Božím') + '.“'
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [
+                ['jenom chlebem', '', '', [{'replaces': 0, 'words': [[', ale každým slovem Božím']]}]],
+                ['.“'],
+            ],
+        )
+
+    def test_punctuation_joined_to_the_last_word_keeps_the_reading(self):
+        # A dash after a word is joined to it.
+        markup = x1('<w lemma="strong:G2424">Ἰησοῦ</w>') + x2('<w lemma="strong:G5547">Χριστοῦ</w>') + '—and'
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [['Ἰησοῦ—', 'G2424', '', [{'replaces': 1, 'words': [['Χριστοῦ', 'G5547']]}]], ['and']],
+        )
+
+    def test_punctuation_on_its_own_can_be_the_reading(self):
+        # The main reading is a dash joined to the word before.
+        markup = '<w lemma="strong:G1">a</w>' + x1('—') + x2('<w lemma="strong:G2">b</w>') + ' c'
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [['a—', 'G1', '', [{'replaces': 1, 'words': [['b', 'G2']]}]], ['c']],
+        )
+
+    def test_two_readings_in_a_verse(self):
+        markup = (
+            x1('<w lemma="strong:G1">a</w> ') + x2('<w lemma="strong:G2">b</w> ')
+            + '<w lemma="strong:G3">c</w> '
+            + x1('<w lemma="strong:G4">d</w> <w lemma="strong:G5">e</w> ') + x2('<w lemma="strong:G6">f</w> ')
+        )
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [
+                ['a', 'G1', '', [{'replaces': 1, 'words': [['b', 'G2']]}]],
+                ['c', 'G3'],
+                ['d', 'G4'],
+                ['e', 'G5', '', [{'replaces': 2, 'words': [['f', 'G6']]}]],
+            ],
+        )
+
+    def test_a_reading_that_leaves_words_out(self):
+        # WHNU Matthew 6:8: the other reading has no "ὁ θεὸς".
+        markup = (
+            x1('[<w lemma="strong:G3588">ο</w> <w lemma="strong:G2316">θεος</w>] ')
+            + x2(' ') + '<w lemma="strong:G3962">πατηρ</w>'
+        )
+        self.assertEqual(
+            tidyWords(words(markup)),
+            [
+                ['[ο', 'G3588'],
+                ['θεος', 'G2316'],
+                # The bracket is part of the main reading too.
+                [']', '', '', [{'replaces': 3, 'words': []}]],
+                ['πατηρ', 'G3962'],
+            ],
+        )
+
+    def test_an_empty_addition_is_left_out(self):
+        self.assertEqual(
+            tidyWords(words('<w lemma="strong:G1">a</w>' + x2(' '))),
+            [['a', 'G1']],
+        )
+
+    def test_a_verse_with_only_another_reading(self):
+        # LXX Susanna 1:1 is only in Theodotion's text, the other reading.
+        self.assertEqual(
+            tidyWords(words(x2('<w lemma="strong:G2532">καὶ</w> ἦν'))),
+            [['', '', '', [{'replaces': 0, 'words': [['καὶ', 'G2532'], ['ἦν']]}]]],
+        )
+
+    def test_a_reading_before_the_first_word(self):
+        self.assertEqual(
+            tidyWords(words(x2('<w lemma="strong:G2">b</w>') + ' <w lemma="strong:G1">a</w>')),
+            [['a', 'G1', '', [{'replaces': 0, 'words': [['b', 'G2']], 'before': True}]]],
+        )
+
+    def test_other_segments_are_text(self):
+        self.assertEqual(
+            tidyWords(words('<seg type="x-foo">in principio</seg>')),
+            [['in principio']],
+        )
+
+
 if __name__ == '__main__':
     unittest.main()
