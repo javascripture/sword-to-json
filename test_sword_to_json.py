@@ -431,6 +431,36 @@ class VerseMarkers(unittest.TestCase):
         )
 
 
+class AcrosticLetters(unittest.TestCase):
+    """DutSVVA heads each part of an acrostic psalm with its Hebrew letter,
+    followed by a full stop that isn't in the heading. The letter is left
+    out, as a heading, so its full stop goes too."""
+
+    def converted(self, markup):
+        return tidyWords(getWordArrayFromNodes('Psalms', getTextAsXML(markup, ''), []))
+
+    def test_the_stop_after_a_letter_goes_with_it(self):
+        # DutSVVA Psalm 25:2.
+        self.assertEqual(
+            self.converted('<title type="acrostic">Beth</title>. Mijn <w lemma="strong:H430">God</w>!'),
+            self.converted('Mijn <w lemma="strong:H430">God</w>!'),
+        )
+
+    def test_a_letter_after_the_title(self):
+        # DutSVVA Psalm 25:1.
+        # The app shows a full stop on its own straight after the word before.
+        self.assertEqual(
+            self.converted('van <w lemma="strong:H1732">David</w>. <title type="acrostic">Aleph</title>. Tot U'),
+            [['van'], ['David', 'H1732'], ['.'], ['Tot U']],
+        )
+
+    def test_other_text_after_a_letter_is_kept(self):
+        self.assertEqual(
+            self.converted('<title type="acrostic">Beth</title> Mijn God'),
+            self.converted('Mijn God'),
+        )
+
+
 class PsalmTitles(unittest.TestCase):
     # From spapddpt2022eb, Psalm 3:1.
     markup = (
