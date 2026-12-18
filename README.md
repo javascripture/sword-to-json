@@ -68,6 +68,8 @@ At step (6) above you can run any of the following:
 
 `python sword_to_json.py --npm --strongs-from old/WEB.json` As above, but copies the Strong's numbers from another copy of the same Bible, in `--npm` format. Use it for modules whose numbers are wrong, such as eBible's that were tagged by machine, when an older copy has them right. Each verse is matched with the most alike verse in the copy, and each word found in both takes the copy's numbers: other words have none. See `py/copy_strongs.py`. It applies to every module in `sword-modules`, so convert the module on its own
 
+Where a module has another reading (`<seg type="x-variant" subType="x-2">`, such as the Vulgate's Psalms from the Hebrew), the text is the main reading, and the other is a fourth item of the main reading's last word, after its Strong's numbers and grammar: `["αχας", "G881", "N-PRI", [{"replaces": 1, "words": [["αχαζ", "G881", "N-PRI"]]}]]`. `replaces` is how many words, ending with this one, the other reading is instead of: 0 means it's an addition after this word, and `"before": true` before it. An empty `words` means the other reading leaves the words out
+
 *NOTE: Partial JSON only shows some of the bible data and is pretty printed. Its sole purpose is to help you understand the structure of the JSON and is otherwise useless.*
 
 `python sword_to_json.py --overwrite --partials` Creates JSON and partial JSON for sword modules without skipping

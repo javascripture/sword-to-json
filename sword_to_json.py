@@ -115,8 +115,19 @@ def textContent(node):
 
 
 class Word(list):
-    """A word, remembering whether the source had a space before it."""
+    """A word, remembering whether the source had a space before it, whether
+    it starts a module's main reading, and any other readings that end at it
+    (see VARIANT READINGS below)."""
     space_before = True
+    starts_reading = False
+    readings = ()
+
+
+def asWord(value):
+    if isinstance(value, Word):
+        return value
+    word = Word(value)
+    return word
 
 
 # Whether the text converted so far ends with a space, while converting one
@@ -141,9 +152,88 @@ def hasLemma(node):
     return bool(node.attributes) and node.attributes.get('lemma') is not None
 
 
+# VARIANT READINGS. SWORD marks a module's main reading
+# <seg type="x-variant" subType="x-1"> and another reading subType="x-2",
+# such as the Vulgate's Psalms from the Hebrew after the Gallican ones, or
+# WHNU's Nestle-Aland readings after Westcott and Hort's. The main reading is
+# the text. The other goes in a fourth item of the main reading's last word,
+# as {"replaces": how many words, ending with this one, it's instead of,
+# "words": its words}. 0 means it's an addition after this word.
+def variantReading(node):
+    """'main', 'other', or None if the node isn't a reading."""
+    if (
+        node.nodeType != node.ELEMENT_NODE
+        or node.nodeName != 'seg'
+        or node.getAttribute('type') != 'x-variant'
+    ):
+        return None
+    return 'main' if node.getAttribute('subType') in ('', 'x-1') else 'other'
+
+
+def addVariantReading(node, verseArray, strongs):
+    if variantReading(node) == 'main':
+        start = len(verseArray)
+        for child in node.childNodes:
+            verseArray = getTextArrayFromNode(child, verseArray, strongs)
+        if len(verseArray) > start:
+            verseArray[start] = asWord(verseArray[start])
+            verseArray[start].starts_reading = True
+        _spacing['after_main_reading'] = len(verseArray)
+        return verseArray
+
+    space = _spacing['space']
+    _spacing['space'] = True
+    words = []
+    for child in node.childNodes:
+        words = getTextArrayFromNode(child, words, strongs)
+    _spacing['space'] = space
+    after_main = _spacing.get('after_main_reading') == len(verseArray)
+    if not words and not after_main:
+        return verseArray
+    # With no words, it leaves out the main reading (WHNU Matthew 6:8).
+    reading = {
+        'after_main': after_main,
+        'words': [list(w) for w in tidyWords(words)],
+    }
+    if verseArray:
+        verseArray[-1] = asWord(verseArray[-1])
+        verseArray[-1].readings = tuple(verseArray[-1].readings) + (reading,)
+    else:
+        # Before any word: it goes on the first.
+        _spacing.setdefault('readings_before', []).append(reading)
+    return verseArray
+
+
+def withReadings(words, extras):
+    """The tidied words, with each word's other readings as a fourth item."""
+    out = []
+    for index, (word, extra) in enumerate(zip(words, extras)):
+        readings = []
+        for reading in extra['readings']:
+            replaces = 0
+            if reading.get('after_main'):
+                start = next(
+                    (j for j in range(index, -1, -1) if extras[j]['start']),
+                    None,
+                )
+                if start is not None:
+                    replaces = index - start + 1
+            entry = {'replaces': replaces, 'words': reading['words']}
+            if reading.get('before'):
+                entry['before'] = True
+            readings.append(entry)
+        if readings and isinstance(word, list):
+            word = list(word) + [''] * (3 - len(word)) + [readings]
+        out.append(word)
+    return out
+
+
 def getTextArrayFromNode(node, verseArray, strongs=''):
     word = ''
     morph = ''
+
+    if variantReading(node):
+        return addVariantReading(node, verseArray, strongs)
 
     # Containers such as <list>, <item>, <lg>, <l>, <q>, <hi> and untagged
     # <seg> hold words of their own, so convert their children rather than
@@ -304,6 +394,7 @@ def hasStrongsNumbers( node ):
 
 def getWordArrayFromNodes( bookName, nodes, verseArray, keep_headings=False ):
     verseArray = []
+    _spacing.clear()
     _spacing['space'] = True
     for node in nodes:
         # Psalm superscriptions are part of the verse: titles marked canonical,
@@ -338,6 +429,18 @@ def getWordArrayFromNodes( bookName, nodes, verseArray, keep_headings=False ):
         else:
             verseArray = getTextArrayFromNode(node, verseArray)
 
+    if _spacing.get('readings_before'):
+        if verseArray:
+            verseArray[0] = asWord(verseArray[0])
+            before = {'before': True}
+        else:
+            # A verse that is only in the other reading (LXX Susanna 1:1)
+            # gets a word with no text to hold it.
+            verseArray = [Word([''])]
+            before = {}
+        verseArray[0].readings = tuple(
+            dict(r, after_main=False, **before) for r in _spacing['readings_before']
+        ) + tuple(verseArray[0].readings)
     return verseArray
 
 
@@ -377,6 +480,29 @@ def tidyWords( verseArray ):
     contractions the module tags as two words are rejoined ("couldn’t")."""
     if not isinstance( verseArray, list ):
         return verseArray
+    if not any(
+        getattr( w, 'starts_reading', False ) or getattr( w, 'readings', () )
+        for w in verseArray
+    ):
+        return _tidyWords( verseArray )[ 0 ]
+    return withReadings( *_tidyWords( verseArray ) )
+
+
+def _extra( word ):
+    return {
+        'start': getattr( word, 'starts_reading', False ),
+        'readings': list( getattr( word, 'readings', () ) ),
+    }
+
+
+def _merge( extra, other ):
+    extra[ 'start' ] = extra[ 'start' ] or other[ 'start' ]
+    extra[ 'readings' ] += other[ 'readings' ]
+
+
+def _tidyWords( verseArray ):
+    """tidyWords, also giving each tidied word's readings (see VARIANT
+    READINGS): words merged into another pass theirs on to it."""
     words = []
     for word in verseArray:
         # Keep an apparatus sign with its number (⸆2, ⸂3) when the module
@@ -391,14 +517,23 @@ def tidyWords( verseArray ):
         ):
             merged = Word( [ words[-1][0] + word[0] ] )
             merged.space_before = getattr( words[-1], 'space_before', True )
+            merged.starts_reading = getattr( words[-1], 'starts_reading', False ) or getattr( word, 'starts_reading', False )
+            merged.readings = tuple( getattr( words[-1], 'readings', () ) ) + tuple( getattr( word, 'readings', () ) )
             words[-1] = merged
             continue
         words.append( word )
     tidied = []
+    extras = []
+    # Readings of words carried into the next word.
+    carried = { 'start': False, 'readings': [] }
     carry = ''
     for index, word in enumerate( words ):
+        extra = _extra( word )
+        _merge( extra, carried )
+        carried = { 'start': False, 'readings': [] }
         if not isinstance( word, list ) or not word or not isinstance( word[0], str ):
             tidied.append( word )
+            extras.append( extra )
             continue
         space_before = getattr( word, 'space_before', True )
         following = words[ index + 1 ] if index + 1 < len( words ) else None
@@ -415,6 +550,7 @@ def tidyWords( verseArray ):
         )
         if untagged and APPARATUS_OPENER_RE.fullmatch( text ) and following is not None:
             carry = text
+            carried = extra
             continue
         if untagged and ( PUNCTUATION_ONLY_RE.fullmatch( text ) or re.fullmatch( r'[⸀-⸏]\d+', text ) ):
             if (
@@ -424,9 +560,11 @@ def tidyWords( verseArray ):
                 and not re.match( r'[⸀-⸏]', text )
             ):
                 tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
+                _merge( extras[-1], extra )
                 continue
             if space_before and not space_after and following is not None:
                 carry = text
+                carried = extra
                 continue
         if untagged and not space_before and previous_is_word:
             # Untagged text that starts with punctuation the source attaches
@@ -451,6 +589,7 @@ def tidyWords( verseArray ):
                 carry = match.group( 1 )
                 text = text[ : match.start() ].strip()
                 if not text:
+                    carried = extra
                     continue
         if (
             previous_is_word
@@ -458,9 +597,11 @@ def tidyWords( verseArray ):
             and text in CONTRACTION_ENDINGS
         ):
             tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
+            _merge( extras[-1], extra )
             continue
         word[0] = text
         tidied.append( word )
+        extras.append( extra )
     if carry:
         # Nothing follows, so it was a closing quote: attach it to the last word.
         # An opening bracket ("nau. [" continuing into the next verse) stays
@@ -468,9 +609,13 @@ def tidyWords( verseArray ):
         opening_bracket = all( unicodedata.category( ch ) == 'Ps' for ch in carry )
         if not opening_bracket and tidied and isinstance( tidied[-1], list ) and tidied[-1] and isinstance( tidied[-1][0], str ):
             tidied[-1] = [ tidied[-1][0] + carry ] + tidied[-1][1:]
+            _merge( extras[-1], carried )
         else:
             tidied.append( [ carry ] )
-    return tidied
+            extras.append( carried )
+    elif tidied and ( carried[ 'start' ] or carried[ 'readings' ] ):
+        _merge( extras[-1], carried )
+    return tidied, extras
 
 
 TAG_RE = re.compile(r'(<[^<>]*>)')
@@ -599,7 +744,12 @@ def withoutStrongs( verseArray ):
     for word in verseArray:
         if isinstance( word, list ) and len( word ) > 1:
             labels = ' '.join( l for l in word[1].split() if not STRONGS_NUMBER_RE.match( l ) )
-            grammar = word[2:]
+            # The grammar, and any other readings, which lose their numbers too.
+            grammar = [
+                [ dict( reading, words=withoutStrongs( reading['words'] ) ) for reading in item ]
+                if isinstance( item, list ) else item
+                for item in word[2:]
+            ]
             word = [ word[0], labels ] + grammar if labels or grammar else [ word[0] ]
         words.append( word )
     return words
