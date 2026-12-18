@@ -566,11 +566,39 @@ def repairLeakedStrongs( text ):
     return LEAKED_ALONE_RE.sub( '', text )
 
 
+# Byz leaves some words' text and number outside an empty <w>, and does so
+# in its other readings too ("<seg ...>ζηλευε 0<w ...></w>"):
+# "ειδον 3708<w lemma="strong:G5627 strong:G" ...></w>". Other empty <w> are
+# left out, as there's no telling which text was theirs: ChiUn uses them for
+# words it doesn't translate ("，<w lemma="strong:H03068"></w>"), and Byz for a
+# second parsing of the word before.
+EMPTY_WORD_RE = re.compile(r'(?<![^\s>])((?=[^\s<>]*[^\W\d_])[^\s<>]+) (\d+)<w lemma="([^"]*)"([^>]*)></w>')
+BARE_LETTER_RE = re.compile(r'strong:([GH])(?=\s|$)')
+
+
+def repairEmptyWords( text ):
+    def word( match ):
+        text, number, lemma, rest = match.groups()
+        # "ζηλευε 0" in Revelation 3:19: a word with no number.
+        if number.strip( '0' ) == '':
+            pass
+        elif BARE_LETTER_RE.search( lemma ):
+            lemma = BARE_LETTER_RE.sub( lambda m: f'strong:{m.group(1)}{number}', lemma, count=1 )
+        else:
+            letter = re.search( r'strong:([GH])', lemma )
+            lemma = f'strong:{letter.group(1) if letter else "G"}{number} {lemma}'
+        return f'<w lemma="{lemma}"{rest}>{text}</w>'
+
+    return EMPTY_WORD_RE.sub( word, text )
+
+
 def getTextAsXML( dirtyText, cleanText ):
     #print(f'{dirtyText}')
     dirtyText = ESCAPED_NOTE_RE.sub( '', dirtyText )
     if '|strong="' in dirtyText:
         dirtyText = repairLeakedStrongs( dirtyText )
+    if '></w>' in dirtyText:
+        dirtyText = repairEmptyWords( dirtyText )
     try:
         xmldoc = minidom.parseString('<v>'+dirtyText+'</v>')
     except Exception as e:

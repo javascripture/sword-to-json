@@ -308,6 +308,63 @@ class LeakedStrongsNumbers(unittest.TestCase):
         )
 
 
+class EmptyWords(unittest.TestCase):
+    """Byz leaves some words' text and number outside an empty <w>."""
+
+    def test_text_and_number_before_an_empty_word(self):
+        for markup, expected in (
+            # From Byz Matthew 2:11.
+            ('ειδον 3708<w lemma="strong:G5627 strong:G" morph="robinson:V-2AAI-3P"></w>',
+             ['ειδον', 'G3708', 'TG5627 V-2AAI-3P']),
+            ('ανοιξαντες 455<w lemma="strong:G strong:G5660" morph="robinson:V-AAP-NPM"></w>',
+             ['ανοιξαντες', 'G455', 'TG5660 V-AAP-NPM']),
+        ):
+            with self.subTest(markup=markup):
+                self.assertEqual(words(markup), [expected])
+
+    def test_a_second_parsing_of_a_word_is_left_out(self):
+        # From Byz Matthew 4:15: γη could be nominative or vocative.
+        self.assertEqual(
+            words('<w lemma="strong:G1093" morph="robinson:N-NSF">γη</w> <w lemma="strong:G1093" morph="robinson:N-VSF"></w> <w lemma="strong:G2194" morph="robinson:N-PRI">ζαβουλων</w>'),
+            [['γη', 'G1093', 'N-NSF'], ['ζαβουλων', 'G2194', 'N-PRI']],
+        )
+
+    def test_text_before_an_empty_word_is_left_untagged(self):
+        # From ChiUn Genesis 1:30, where 至於 isn't H3605 "all", and Byz
+        # Matthew 2:11: there's no telling them apart.
+        for markup, expected in (
+            ('至於<w lemma="strong:H09001 strong:H03605"></w> <w lemma="strong:H0776">地上</w>',
+             [['至於'], ['地上', 'H776']]),
+            ('προσεκυνησαν <w lemma="strong:G4352 strong:G5656" morph="robinson:V-AAI-3P"></w>',
+             [['προσεκυνησαν']]),
+        ):
+            with self.subTest(markup=markup):
+                self.assertEqual(words(markup), expected)
+
+    def test_an_untranslated_word_is_left_out(self):
+        # From ChiUn Genesis 8:21: the comma isn't the word for H3068.
+        self.assertEqual(
+            words('<w lemma="strong:H07381">之氣</w>，<w lemma="strong:H03068"></w> <w lemma="strong:H0413 strong:H03820">就心裡</w>'),
+            [['之氣', 'H7381'], ['，'], ['就心裡', 'H413 H3820']],
+        )
+        # From ChiUn Genesis 1:2, where 面 is after 淵's word.
+        self.assertEqual(
+            words('<w lemma="strong:H08415">淵</w>面<w lemma="strong:H05921 strong:H06440"></w>'),
+            [['淵', 'H8415'], ['面']],
+        )
+
+    def test_a_word_after_a_tag(self):
+        # From Byz Revelation 14:1 and 3:19, in other readings.
+        for markup, expected in (
+            ('<seg subType="x-1" type="x-variant">ρμδ 1540<w lemma="strong:G5062 strong:G5064" morph="robinson:A-NUI-ABB"></w> </seg>',
+             ['ρμδ', 'G1540 G5062 G5064', 'A-NUI-ABB']),
+            ('<seg subType="x-1" type="x-variant">ζηλευε 0<w lemma="strong:G2206 strong:G5720" morph="robinson:V-PAM-2S"></w> </seg>',
+             ['ζηλευε', 'G2206', 'TG5720 V-PAM-2S']),
+        ):
+            with self.subTest(markup=markup):
+                self.assertEqual(words(markup), [expected])
+
+
 class PsalmTitles(unittest.TestCase):
     # From spapddpt2022eb, Psalm 3:1.
     markup = (
