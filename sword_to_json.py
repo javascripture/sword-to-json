@@ -90,6 +90,18 @@ _spacing = {'space': True}
 BREAK_ELEMENTS = ('l', 'lg', 'lb', 'p', 'div', 'milestone', 'item', 'list', 'title', 'chapter', 'verse', 'br')
 
 
+STRONGS_RE = re.compile(r'^[GH]\d')
+
+
+def isPunctuation(text):
+    # Myanmar's marks are words, such as ၏ "of", though Unicode calls them
+    # punctuation.
+    return bool(text) and all(
+        unicodedata.category(ch).startswith('P') and not 'က' <= ch <= '႟'
+        for ch in text
+    )
+
+
 def hasLemma(node):
     return bool(node.attributes) and node.attributes.get('lemma') is not None
 
@@ -183,6 +195,12 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
     if strongs is not None:
         # Strip stray spaces, e.g. "dvnNm " for a divine name outside a <w>.
         strongs = ' '.join(strongs.replace('strong:', '').split())
+
+    if strongs and isPunctuation(word):
+        # Some modules (engNET2016eb) give punctuation the number of a word
+        # near it: <w lemma="strong:H1961">!</w>.
+        strongs = ' '.join(s for s in strongs.split() if not STRONGS_RE.match(s))
+        morph = ''
 
     textArray = None
     if word != '' and word != ' ':
@@ -478,9 +496,39 @@ ESCAPED_NOTE_RE = re.compile(
 )
 
 
+# engNET2016eb has numbers written as text after their word, left over from
+# the USFM it was made from: <seg><divineName>Lord</divineName></seg>|strong=
+# "H3069", <hi type="italic">Hosanna</hi>|strong="G5614" or said|strong=
+# "H0559". Text such as "’s" can come between the word and its number.
+LEAKED_STRONGS = r'([^\s<>|]*)\|strong="([^"]+)"'
+LEAKED_DIVINE_NAME_RE = re.compile(
+    r'(<seg\b[^<>]*>\s*)<divineName>([^<>]*)</divineName>(\s*</seg>)' + LEAKED_STRONGS
+)
+LEAKED_MARKED_RE = re.compile(
+    r'(<(seg|hi)\b[^<>]*>(?:(?!</?\2\b).)*</\2>)' + LEAKED_STRONGS
+)
+LEAKED_WORD_RE = re.compile(r'(?<![^\s>])([^\s<>|]+)\|strong="([^"]+)"')
+LEAKED_ALONE_RE = re.compile(r'\s*\|strong="[^"]*"')
+
+
+def repairLeakedStrongs( text ):
+    def divineName( match ):
+        start, name, end, after, number = match.groups()
+        word = start + f'<divineName><w lemma="strong:{number}">{name}</w></divineName>' + end
+        return word + ( f'<w lemma="strong:{number}">{after}</w>' if after else '' )
+
+    text = LEAKED_DIVINE_NAME_RE.sub( divineName, text )
+    text = LEAKED_MARKED_RE.sub( r'<w lemma="strong:\4">\1\3</w>', text )
+    text = LEAKED_WORD_RE.sub( r'<w lemma="strong:\2">\1</w>', text )
+    # After a space, there's no saying which word it was for.
+    return LEAKED_ALONE_RE.sub( '', text )
+
+
 def getTextAsXML( dirtyText, cleanText ):
     #print(f'{dirtyText}')
     dirtyText = ESCAPED_NOTE_RE.sub( '', dirtyText )
+    if '|strong="' in dirtyText:
+        dirtyText = repairLeakedStrongs( dirtyText )
     try:
         xmldoc = minidom.parseString('<v>'+dirtyText+'</v>')
     except Exception as e:

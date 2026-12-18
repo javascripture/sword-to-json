@@ -1,3 +1,4 @@
+import re
 import unittest
 
 from sword_to_json import (
@@ -103,6 +104,147 @@ class StrongsNumbers(unittest.TestCase):
                 '<w lemma="strong:H8478">instead</w>'
             )),
             [['Yahweh—', 'H3068'], ['instead', 'H8478']],
+        )
+
+
+class PunctuationNumbers(unittest.TestCase):
+    def test_punctuation_has_no_number(self):
+        # From engNET2016eb Genesis 1:31, where "!" had "was".
+        self.assertEqual(
+            words(
+                '<w lemma="strong:H2896">good</w><w lemma="strong:H1961">!</w> '
+                '<w lemma="strong:H2009">There</w>'
+            ),
+            [['good', 'H2896'], ['!'], ['There', 'H2009']],
+        )
+
+    def test_any_punctuation_has_no_number(self):
+        for mark in (':', '?', '–', '.”', ',', '،', '«'):
+            with self.subTest(mark=mark):
+                self.assertEqual(
+                    words(f'<w lemma="strong:H6212" morph="x">{mark}</w>'),
+                    [[mark]],
+                )
+
+    def test_words_with_punctuation_keep_their_number(self):
+        self.assertEqual(
+            words('<w lemma="strong:H1876">“Let</w>'),
+            [['“Let', 'H1876']],
+        )
+
+    def test_myanmar_particles_keep_their_number(self):
+        # From myajvb1840eb: these marks are words, "and" or "of".
+        for mark in ('၍', '၌', '၏', '၊'):
+            with self.subTest(mark=mark):
+                self.assertEqual(
+                    words(f'<w lemma="strong:G2532">{mark}</w>'),
+                    [[mark, 'G2532']],
+                )
+
+
+class LeakedStrongsNumbers(unittest.TestCase):
+    # engNET2016eb has numbers written as text after their word, left over
+    # from the USFM it was made from: Lord|strong="H3069".
+
+    def test_a_divine_name_gets_its_number(self):
+        # From Leviticus 1:11.
+        self.assertEqual(
+            words(
+                'before the <seg><divineName>Lord</divineName></seg>'
+                '|strong="H3069"<w lemma="strong:H1121">, and the sons</w>'
+            ),
+            [
+                ['before the'],
+                ['Lord', 'dvnNm H3069'],
+                [', and the sons', 'H1121'],
+            ],
+        )
+
+    def test_text_after_a_divine_name_gets_its_number_too(self):
+        # From Joshua 12:6, as for "’s" in a <w> with a divine name.
+        self.assertEqual(
+            words(
+                'the <seg><divineName>Lord</divineName></seg>’s'
+                '|strong="H3069" <w lemma="strong:H5650">servant</w>'
+            ),
+            [
+                ['the'],
+                ['Lord', 'dvnNm H3069'],
+                ['’s', 'H3069'],
+                ['servant', 'H5650'],
+            ],
+        )
+
+    def test_a_word_gets_its_number(self):
+        # From Genesis 3:11: the number is only for "said".
+        self.assertEqual(
+            words(
+                'And the <seg><divineName>Lord</divineName></seg> God '
+                'said|strong="H0559", <w lemma="strong:H4310">“Who</w>'
+            ),
+            [
+                ['And the'],
+                ['Lord', 'dvnNm'],
+                ['God'],
+                ['said', 'H559'],
+                [','],
+                ['“Who', 'H4310'],
+            ],
+        )
+
+    def test_marked_text_gets_its_number(self):
+        for markup, expected in (
+            # From Matthew 21:9.
+            ('<hi type="italic">Hosanna</hi>|strong="G5614"', 'Hosanna'),
+            # From Luke 2:24.
+            ('<seg type="otPassage">or</seg>|strong="G2228"', 'or'),
+            # From Matthew 5:33.
+            (
+                '<seg type="otPassage"> <hi type="italic">Do not</hi></seg>'
+                '|strong="G3756"',
+                'Do not',
+            ),
+        ):
+            with self.subTest(markup=markup):
+                number = re.search(r'strong="(\w+)"', markup).group(1)
+                self.assertEqual(words(markup), [[expected, number]])
+
+    def test_text_after_marked_text_is_part_of_its_word(self):
+        # From Joel 1:4.
+        self.assertEqual(
+            words('the <hi type="italic">‘arbeh</hi>-locust|strong="H1501"'),
+            [['the'], ['‘arbeh-locust', 'H1501']],
+        )
+
+    def test_a_number_after_a_space_is_left_out(self):
+        # From Psalm 89:3: no word says which one it belongs to.
+        self.assertEqual(
+            words(
+                'The <seg><divineName>Lord</divineName></seg> said, '
+                '|strong="H3772" <l level="1"/>'
+            ),
+            [['The'], ['Lord', 'dvnNm'], ['said,']],
+        )
+
+    def test_exodus_3_14(self):
+        self.assertEqual(
+            words(
+                '<w lemma="strong:H4872">Moses</w>, “<seg><divineName>I am'
+                '</divineName></seg>|strong="H1961" <w lemma="strong:H0834">'
+                'that</w> <seg><divineName>I am</divineName></seg>.” And he '
+                'said, “You must say this|strong="H3541" '
+                '<w lemma="strong:H3478">to the Israelites</w>'
+            ),
+            [
+                ['Moses', 'H4872'],
+                [', “'],
+                ['I am', 'dvnNm H1961'],
+                ['that', 'H834'],
+                ['I am', 'dvnNm'],
+                ['.” And he said, “You must say'],
+                ['this', 'H3541'],
+                ['to the Israelites', 'H3478'],
+            ],
         )
 
 
