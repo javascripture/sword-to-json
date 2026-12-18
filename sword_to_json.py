@@ -614,6 +614,28 @@ def useKnownVersification( module ):
     return name
 
 
+PREVERSE_START_RE = re.compile(r'<div type="x-milestone" subType="x-preverse" sID="([^"]+)"/>')
+
+
+def splitPiledUpVerses( markup ):
+    """Verses a module's versification has no place for are stored at the end
+    of the chapter's last verse: 821 in ukronpu2022eb's Psalms, and Job
+    39:31-35 in fraLSG1910eb's Job 39:30. eBible's modules mark where most
+    verses start with an x-preverse milestone, so split the verse there.
+    Verses without a marker, which are common in prose, stay joined to the
+    one before."""
+    starts = [
+        match.start() for match in PREVERSE_START_RE.finditer( markup )
+        if f'eID="{match.group( 1 )}"' in markup[ match.end(): ]
+    ]
+    # Anything before the first marker that isn't text, such as the start of
+    # a stanza, goes with it.
+    if starts and not re.sub( r'<[^>]*>|\s', '', markup[ : starts[ 0 ] ] ):
+        starts = starts[ 1: ]
+    cuts = [ 0 ] + starts + [ len( markup ) ]
+    return [ markup[ a:b ] for a, b in zip( cuts, cuts[ 1: ] ) ]
+
+
 # noinspection PyProtectedMember
 def get_bible_json(path, overwrite, npm, strongs=True):
     # load sword module
@@ -683,6 +705,7 @@ def get_bible_json(path, overwrite, npm, strongs=True):
     start = time.time()
     chapter_count = 0
     verse_count = 0
+    piled_up = 0
 
     # main processing
     books = []
@@ -718,17 +741,27 @@ def get_bible_json(path, overwrite, npm, strongs=True):
                     else:
                         previousDirtyText = dirtyText
                     #print(f'{book.name} {chapter_num} {verse_num}')
-                    textAsXML = getTextAsXML( dirtyText, text )
-                    if textAsXML and textAsXML != '':
-                        keep_headings = (
-                            book.name == 'Psalms'
-                            and verse_num == 1
-                            and hasPsalmTitleAsHeading( sword_version, chapter_num )
-                        )
-                        verseArray = tidyWords( getWordArrayFromNodes( book.name, textAsXML, verseArray, keep_headings ) )
-                    else:
-                        if text != '':
+                    keep_headings = (
+                        book.name == 'Psalms'
+                        and verse_num == 1
+                        and hasPsalmTitleAsHeading( sword_version, chapter_num )
+                    )
+                    parts = (
+                        splitPiledUpVerses( dirtyText )
+                        if verse_num == len( raw_verses ) else [ dirtyText ]
+                    )
+                    for part_index, part in enumerate( parts ):
+                        textAsXML = getTextAsXML( part, text )
+                        if textAsXML and textAsXML != '':
+                            verseArray = tidyWords( getWordArrayFromNodes( book.name, textAsXML, [], keep_headings ) )
+                        elif text != '':
                             verseArray = text
+                        if part_index < len( parts ) - 1:
+                            # The last part is added below, like any verse.
+                            versesObj.append( verseArray )
+                            verseArray = []
+                    if len( parts ) > 1:
+                        piled_up += len( parts ) - 1
 
                 except Exception as e:
                     if 'incorrect header' in str(e):
@@ -794,6 +827,8 @@ def get_bible_json(path, overwrite, npm, strongs=True):
             booksObj[book.name] = chaptersObj
 
     report.summary(len(books), chapter_count, verse_count)
+    if piled_up:
+        print(f'{version} - {piled_up} verses split from the end of a chapter\'s last verse')
     #assert chapter_count == 1189
     if npm:
         books = booksObj
