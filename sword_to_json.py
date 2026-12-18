@@ -744,7 +744,12 @@ def withoutStrongs( verseArray ):
     for word in verseArray:
         if isinstance( word, list ) and len( word ) > 1:
             labels = ' '.join( l for l in word[1].split() if not STRONGS_NUMBER_RE.match( l ) )
-            grammar = word[2:]
+            # The grammar, and any other readings, which lose their numbers too.
+            grammar = [
+                [ dict( reading, words=withoutStrongs( reading['words'] ) ) for reading in item ]
+                if isinstance( item, list ) else item
+                for item in word[2:]
+            ]
             word = [ word[0], labels ] + grammar if labels or grammar else [ word[0] ]
         words.append( word )
     return words

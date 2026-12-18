@@ -427,6 +427,18 @@ class WithoutStrongs(unittest.TestCase):
         self.assertEqual(withoutStrongs([['.'], ['word']]), [['.'], ['word']])
         self.assertEqual(withoutStrongs('plain text'), 'plain text')
 
+    def test_numbers_are_removed_from_other_readings(self):
+        self.assertEqual(
+            withoutStrongs([['αχας', 'G881', 'N-PRI', [{'replaces': 1, 'words': [['αχαζ', 'G881', 'N-PRI'], ['δε', 'G1161']]}]]]),
+            [['αχας', '', 'N-PRI', [{'replaces': 1, 'words': [['αχαζ', '', 'N-PRI'], ['δε']]}]]],
+        )
+
+    def test_a_reading_on_a_word_without_numbers_is_kept(self):
+        self.assertEqual(
+            withoutStrongs([['qui', '', '', [{'replaces': 3, 'words': [['beatus vir qui', 'H1']]}]]]),
+            [['qui', '', '', [{'replaces': 3, 'words': [['beatus vir qui']]}]]],
+        )
+
 
 class CopyStrongs(unittest.TestCase):
     """--strongs-from, ported from sync.bible's scripts/fix-ebible-strongs.js
