@@ -66,11 +66,14 @@ def getLemmasFromNode(node):
         lemmaArray=[]
         letter = ''
         # Some modules join numbers with commas or "+": G3588,G0846 and
-        # H5612+1697 (myajvb1840eb).
-        for lemma in re.split(r'[ ,+]+', lemmaString.value):
+        # H5612+1697 (myajvb1840eb), or run them together: G1519G3588.
+        for lemma in re.split(r'[ ,+]+|(?<=\d)(?=[GH]\d)|(?<=\d[a-z])(?=[GH]\d)', lemmaString.value):
             try:
                 lemma.index('lemma')
             except:
+                # A letter with no number (myajvb1840eb Ezekiel 4:10).
+                if re.fullmatch(r'(?:strong:)?[GH]?', lemma):
+                    continue
                 # SpaRV1909 has a capital: Strong:H0430.
                 lemma = re.sub(r'^Strong:', 'strong:', lemma)
                 # A number without a letter takes the one before it in the

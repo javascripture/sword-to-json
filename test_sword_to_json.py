@@ -71,6 +71,28 @@ class StrongsNumbers(unittest.TestCase):
                     [['word', expected]],
                 )
 
+    def test_numbers_run_together_are_separated(self):
+        for lemma, expected in (
+            # From myajvb1840eb Revelation 22:5.
+            ('strong:G1519G3588, strong:G165', 'G1519 G3588 G165'),
+            ('strong:H0430H03068', 'H430 H3068'),
+            # Extended numbers keep their letter.
+            ('strong:H2050bH376', 'H2050b H376'),
+        ):
+            with self.subTest(lemma=lemma):
+                self.assertEqual(
+                    words(f'<w lemma="{lemma}">word</w>'),
+                    [['word', expected]],
+                )
+
+    def test_a_letter_with_no_number_is_left_out(self):
+        # From myajvb1840eb Ezekiel 4:10.
+        self.assertEqual(
+            words('<w lemma="strong:H5704, strong:H">word</w>'),
+            [['word', 'H5704']],
+        )
+        self.assertEqual(words('<w lemma="strong:H">word</w>'), [['word']])
+
     def test_a_number_without_a_letter_takes_the_one_before(self):
         for lemma, expected in (
             # From GerSch Genesis 1:23 and Matthew 14:21.
