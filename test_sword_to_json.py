@@ -1,6 +1,15 @@
 import re
 import unittest
 
+from py.copy_strongs import (
+    copyStrongs,
+    likeness,
+    lineUp,
+    normaliseStrongs,
+    normaliseWord,
+    oldWords,
+    transferVerse,
+)
 from sword_to_json import (
     getTextAsXML,
     getWordArrayFromNodes,
@@ -395,6 +404,60 @@ class WithoutStrongs(unittest.TestCase):
     def test_words_without_numbers_are_unchanged(self):
         self.assertEqual(withoutStrongs([['.'], ['word']]), [['.'], ['word']])
         self.assertEqual(withoutStrongs('plain text'), 'plain text')
+
+
+class CopyStrongs(unittest.TestCase):
+    """--strongs-from, ported from sync.bible's scripts/fix-ebible-strongs.js
+    --from, with its tests."""
+
+    def test_numbers_lose_leading_zeros(self):
+        self.assertEqual(normaliseStrongs('H0430'), 'H430')
+        self.assertEqual(normaliseStrongs('g25'), 'G25')
+        self.assertIsNone(normaliseStrongs('dvnNm'))
+
+    def test_words_are_compared_without_case_punctuation_or_a_possessive(self):
+        self.assertEqual(normaliseWord('God’s'), 'god')
+        self.assertEqual(normaliseWord('“Let'), 'let')
+        self.assertEqual(normaliseWord(','), '')
+
+    def test_words_are_lined_up_in_order(self):
+        self.assertEqual(
+            lineUp(['a', 'b', 'c', 'd'], ['a', 'x', 'c', 'd']),
+            [[0, 0], [2, 2], [3, 3]],
+        )
+        self.assertEqual(likeness(['a', 'b'], ['a', 'b']), 1)
+        self.assertEqual(likeness(['a', 'b'], ['c']), 0)
+
+    def test_only_words_in_the_old_copy_are_tagged_with_its_phrases(self):
+        old = oldWords([
+            ['In the beginning', 'H7225'],
+            ['God', 'H0430'],
+            ['created', 'H1254'],
+            ['the'],
+            ['son, whom', 'H834'],
+        ])
+        verse = [
+            ['In', 'H8064'], ['the', 'H1254'], ['beginning', 'H7225'], [','],
+            ['God', 'H8064'], ['made', 'H1254'], ['the', 'H1254'], ['son'],
+            [','], ['whom', 'H1'], ['Lord', 'dvnNm H3068'],
+        ]
+        self.assertEqual(transferVerse(verse, old)['verse'], [
+            ['In the beginning', 'H7225'], [','], ['God', 'H430'], ['made'],
+            ['the'], ['son, whom', 'H834'], ['Lord', 'dvnNm'],
+        ])
+
+    def test_verses_are_matched_nearby(self):
+        bible = {'books': {'Genesis': [[
+            [['first', 'H9']], [['God', 'H8064'], ['said', 'H1']], 'plain',
+        ]]}}
+        old = {'books': {'Genesis': [[
+            [['God', 'H430'], ['said', 'H559']], [['something', 'H1']],
+        ]]}}
+        result = copyStrongs(bible, old)
+        self.assertEqual(bible['books']['Genesis'][0], [
+            [['first']], [['God', 'H430'], ['said', 'H559']], 'plain',
+        ])
+        self.assertEqual(result, {'matched': 2, 'words': 3, 'unmatchedVerses': 1})
 
 
 if __name__ == '__main__':

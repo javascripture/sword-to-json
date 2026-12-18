@@ -8,6 +8,8 @@ from py.helpers import does_bible_json_exist
 from py.helpers import write_bible_json
 from py.Report import Report
 from py.versions import lookup_version_abbr, lookup_version_name
+from py.copy_strongs import copyStrongs
+import json
 from xml.dom import minidom
 import pysword.bible
 
@@ -601,7 +603,7 @@ def withoutStrongs( verseArray ):
 
 
 # noinspection PyProtectedMember
-def get_bible_json(path, overwrite, npm, strongs=True):
+def get_bible_json(path, overwrite, npm, strongs=True, strongs_from=None):
     # load sword module
     modules = SwordModules(path)
     found_modules = modules.parse_modules()
@@ -781,6 +783,18 @@ def get_bible_json(path, overwrite, npm, strongs=True):
     if npm:
         books = booksObj
 
+    if strongs_from is not None:
+        if not npm:
+            raise ValueError('--strongs-from needs --npm')
+        if isinstance(strongs_from, str):
+            with open(strongs_from, encoding='utf-8') as old:
+                strongs_from = json.load(old)
+        result = copyStrongs({'books': books}, strongs_from)
+        print(
+            f"{version} - Strong's numbers copied for {result['matched']} of "
+            f"{result['words']} words; {result['unmatchedVerses']} verses had no matching verse"
+        )
+
     return {
         'version': version,
         'versionName': lookup_version_name(sword_version),
@@ -796,6 +810,9 @@ def main():
     parser.add_argument('--npm', action='store_true')
     # For modules whose numbers are wrong, such as eBible's tagged by machine.
     parser.add_argument('--no-strongs', action='store_true', help="leave out the Strong's numbers")
+    # For modules whose numbers are wrong, where an older copy of the same
+    # Bible, in --npm format, has them right. See py/copy_strongs.py.
+    parser.add_argument('--strongs-from', metavar='FILE', help="copy the Strong's numbers from this copy of the Bible")
     args = parser.parse_args()
     overwrite = args.overwrite
     partials = args.partials
@@ -803,7 +820,7 @@ def main():
 
     paths = Path('sword-modules').glob('**/*.zip')
     for path in paths:
-        bible = get_bible_json(str(path), overwrite, npm, strongs=not args.no_strongs)
+        bible = get_bible_json(str(path), overwrite, npm, strongs=not args.no_strongs, strongs_from=args.strongs_from)
         if bible is not None:
             write_bible_json(bible, partials, npm)
 
