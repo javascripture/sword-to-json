@@ -6,6 +6,7 @@ from sword_to_json import (
     getWordArrayFromNodes,
     hasPsalmTitleAsHeading,
     withoutStrongs,
+    useKnownVersification,
     tidyWords,
 )
 
@@ -395,6 +396,27 @@ class WithoutStrongs(unittest.TestCase):
     def test_words_without_numbers_are_unchanged(self):
         self.assertEqual(withoutStrongs([['.'], ['word']]), [['.'], ['word']])
         self.assertEqual(withoutStrongs('plain text'), 'plain text')
+
+
+class Versification(unittest.TestCase):
+    def test_unknown_versification_is_read_as_kjv(self):
+        # eBible's rmn2021eb and others say SynodalP, which SWORD doesn't
+        # know, so their index was made with the KJV's verses.
+        module = {'versification': 'SynodalP'}
+        self.assertEqual(useKnownVersification(module), 'SynodalP')
+        self.assertEqual(module['versification'], 'KJV')
+
+    def test_known_versifications_are_kept(self):
+        for name in ('KJV', 'Leningrad', 'SynodalProt', 'NRSVA', 'synodal'):
+            with self.subTest(name=name):
+                module = {'versification': name}
+                self.assertIsNone(useKnownVersification(module))
+                self.assertEqual(module['versification'], name)
+
+    def test_no_versification_is_left_alone(self):
+        module = {}
+        self.assertIsNone(useKnownVersification(module))
+        self.assertEqual(module, {})
 
 
 if __name__ == '__main__':

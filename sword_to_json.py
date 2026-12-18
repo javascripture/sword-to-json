@@ -10,6 +10,7 @@ from py.Report import Report
 from py.versions import lookup_version_abbr, lookup_version_name
 from xml.dom import minidom
 import pysword.bible
+import pysword.canons
 
 
 def _cache_decompressed_blocks():
@@ -600,6 +601,19 @@ def withoutStrongs( verseArray ):
     return words
 
 
+def useKnownVersification( module ):
+    """Read a module whose versification pysword doesn't know as KJV, as
+    SWORD does. eBible's rmn2021eb and others say SynodalP, which isn't a
+    SWORD versification, and their index was made with the KJV's: it's
+    exactly the KJV's size, with every chapter where the KJV's is. Returns
+    the unknown name, or None."""
+    name = module.get( 'versification' )
+    if name is None or name.lower() in pysword.canons.canons:
+        return None
+    module[ 'versification' ] = 'KJV'
+    return name
+
+
 # noinspection PyProtectedMember
 def get_bible_json(path, overwrite, npm, strongs=True):
     # load sword module
@@ -611,9 +625,12 @@ def get_bible_json(path, overwrite, npm, strongs=True):
     version = lookup_version_abbr(sword_version)
     module = found_modules[sword_version]
     report = Report(version)
+    unknown_versification = useKnownVersification(module)
 
     print('==================================================')
     print(f'{version} - processing in progress, please wait')
+    if unknown_versification:
+        print(f'{version} - versification "{unknown_versification}" is unknown, so reading it as KJV, as SWORD does')
     # pprint(module)
 
     # get metadata
