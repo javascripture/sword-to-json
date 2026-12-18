@@ -15,6 +15,8 @@ from sword_to_json import (
     getWordArrayFromNodes,
     hasPsalmTitleAsHeading,
     withoutStrongs,
+    splitPiledUpVerses,
+    useKnownVersification,
     tidyWords,
 )
 
@@ -642,6 +644,66 @@ class VariantReadings(unittest.TestCase):
             tidyWords(words('<seg type="x-foo">in principio</seg>')),
             [['in principio']],
         )
+
+
+class Versification(unittest.TestCase):
+    def test_unknown_versification_is_read_as_kjv(self):
+        # eBible's rmn2021eb and others say SynodalP, which SWORD doesn't
+        # know, so their index was made with the KJV's verses.
+        module = {'versification': 'SynodalP'}
+        self.assertEqual(useKnownVersification(module), 'SynodalP')
+        self.assertEqual(module['versification'], 'KJV')
+
+    def test_known_versifications_are_kept(self):
+        for name in ('KJV', 'Leningrad', 'SynodalProt', 'NRSVA', 'synodal'):
+            with self.subTest(name=name):
+                module = {'versification': name}
+                self.assertIsNone(useKnownVersification(module))
+                self.assertEqual(module['versification'], name)
+
+    def test_no_versification_is_left_alone(self):
+        module = {}
+        self.assertIsNone(useKnownVersification(module))
+        self.assertEqual(module, {})
+
+
+
+def pv(n, text):
+    return (
+        f'<div type="x-milestone" subType="x-preverse" sID="pv{n}"/><l sID="l{n}"/> '
+        f'<div type="x-milestone" subType="x-preverse" eID="pv{n}"/>{text}<l eID="l{n}"/> '
+    )
+
+
+class PiledUpVerses(unittest.TestCase):
+    # Verses a versification has no place for are stored at the end of the
+    # chapter's last verse, as Jonah 2:11 is in rmn2021eb's Jonah 2:10.
+    def test_verses_are_split_at_their_markers(self):
+        self.assertEqual(
+            splitPiledUpVerses(pv(70, 'ten') + pv(71, 'eleven') + pv(72, 'twelve')),
+            [pv(70, 'ten'), pv(71, 'eleven'), pv(72, 'twelve')],
+        )
+
+    def test_a_verse_without_a_marker_stays_whole(self):
+        for markup in ('just text', pv(70, 'ten'), ''):
+            with self.subTest(markup=markup):
+                self.assertEqual(splitPiledUpVerses(markup), [markup])
+
+    def test_the_last_verse_may_have_no_marker(self):
+        self.assertEqual(
+            splitPiledUpVerses('ten ' + pv(71, 'eleven')),
+            ['ten ', pv(71, 'eleven')],
+        )
+
+    def test_markup_before_the_first_marker_stays_with_it(self):
+        self.assertEqual(
+            splitPiledUpVerses('<lg sID="a"/> ' + pv(70, 'ten') + pv(71, 'eleven')),
+            ['<lg sID="a"/> ' + pv(70, 'ten'), pv(71, 'eleven')],
+        )
+
+    def test_an_unclosed_marker_is_not_a_verse(self):
+        markup = pv(70, 'ten') + '<div type="x-milestone" subType="x-preverse" sID="pv71"/>more'
+        self.assertEqual(splitPiledUpVerses(markup), [markup])
 
 
 if __name__ == '__main__':
