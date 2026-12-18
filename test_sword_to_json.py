@@ -398,6 +398,39 @@ class EmptyWords(unittest.TestCase):
                 self.assertEqual(words(markup), [expected])
 
 
+class VerseMarkers(unittest.TestCase):
+    """Some modules mark where another edition's verse starts, as text
+    between the words: "(15:6)" in TR Matthew 15:6."""
+
+    def test_a_marker_between_words_is_left_out(self):
+        self.assertEqual(
+            tidyWords(words('<w lemma="strong:G846">αυτου</w> (15:6) <w lemma="strong:G2532">και</w>')),
+            [['αυτου', 'G846'], ['και', 'G2532']],
+        )
+
+    def test_a_marker_at_the_start_is_left_out(self):
+        # TR Revelation 13:1.
+        self.assertEqual(
+            tidyWords(words('(12:18) <w lemma="strong:G2532">και</w>')),
+            [['και', 'G2532']],
+        )
+
+    def test_a_marker_in_a_reading_is_left_out(self):
+        # TR Matthew 23:13.
+        self.assertEqual(
+            tidyWords(words('<seg subType="x-1" type="x-variant">(23:14) <w lemma="strong:G3759">ουαι</w> </seg>')),
+            [['ουαι', 'G3759']],
+        )
+
+    def test_a_reference_in_the_text_is_kept(self):
+        # A verse that is all text is one text node: only a marker on its
+        # own is left out.
+        self.assertEqual(
+            tidyWords(words('as it is written (3:16) here')),
+            [['as it is written (3:16) here']],
+        )
+
+
 class PsalmTitles(unittest.TestCase):
     # From spapddpt2022eb, Psalm 3:1.
     markup = (

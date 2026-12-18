@@ -138,6 +138,7 @@ BREAK_ELEMENTS = ('l', 'lg', 'lb', 'p', 'div', 'milestone', 'item', 'list', 'tit
 
 
 STRONGS_RE = re.compile(r'^[GH]\d')
+VERSE_MARKER_RE = re.compile(r'\(\d+:\d+[a-z]?\)')
 
 
 def isPunctuation(text):
@@ -284,6 +285,11 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
 
     if node.nodeName == '#text':
         word = node.nodeValue
+        # Where another edition's verse starts, as "(15:6)" between TR's
+        # words. Only text that is nothing else: a verse that is all text is
+        # one text node, so a reference in it is kept.
+        if VERSE_MARKER_RE.fullmatch( word.strip() ):
+            word = ''
     if node.nodeName == 'transChange':
         # Words added by the translators. Some modules (Worsley) leave out
         # the type: treat those as added too, instead of dropping them.
@@ -941,6 +947,8 @@ def get_bible_json(path, overwrite, npm, strongs=True, strongs_from=None):
                             verseArray = text
                         if part_index < len( parts ) - 1:
                             # The last part is added below, like any verse.
+                            if not strongs:
+                                verseArray = withoutStrongs( verseArray )
                             versesObj.append( verseArray )
                             verseArray = []
                     if len( parts ) > 1:
