@@ -216,7 +216,7 @@ UNTITLED_PSALMS = {
 # These modules mark the psalms' own titles ("A psalm of David, when he fled
 # from Absalom") as if they were headings added by the publisher.
 TITLES_AS_HEADINGS = {
-    'GerTafel', 'Kekchi', 'Noyes', 'acuNT2008eb', 'asmfb2017eb',
+    'GerTafel', 'JapKougo', 'Kekchi', 'NorthernAzeri', 'SpaRV1909', 'Noyes', 'acuNT2008eb', 'asmfb2017eb',
     'engT4T2014eb', 'gri1998eb', 'hmo1994eb', 'ify2009eb', 'izz2014eb',
     'kbq2014eb', 'kyg2001eb', 'lcp2018eb', 'mdyeth2015eb', 'rop2018eb',
     'spapddpt2022eb', 'tam2008eb', 'tbgN2009eb', 'tczchongthu2020eb',
@@ -232,9 +232,21 @@ def hasPsalmTitleAsHeading( module, psalm ):
     if module == 'xtn2016eb' and psalm not in UNTITLED_PSALMS:
         # Marks them as references to parallel passages instead.
         return 'parallel'
+    if module in TITLES_AS_HEADINGS and psalm in UNTITLED_PSALMS:
+        # Only a heading translated from the Hebrew, with Strong's numbers,
+        # such as SpaRV1909's "Aleluya" in Psalm 111.
+        return 'tagged'
     return (
         module in TITLES_AS_HEADINGS and psalm not in UNTITLED_PSALMS
     ) or TITLE_AS_HEADING_PSALMS.get( module ) == psalm
+
+
+def hasStrongsNumbers( node ):
+    return any(
+        hasLemma( child ) or hasStrongsNumbers( child )
+        for child in node.childNodes
+        if child.nodeType == child.ELEMENT_NODE
+    )
 
 
 def getWordArrayFromNodes( bookName, nodes, verseArray, keep_headings=False ):
@@ -259,7 +271,7 @@ def getWordArrayFromNodes( bookName, nodes, verseArray, keep_headings=False ):
                     and node.getAttribute('type') == 'parallel'
                 )
                 or (
-                    keep_headings is True
+                    ( keep_headings is True or ( keep_headings == 'tagged' and hasStrongsNumbers( node ) ) )
                     and node.getAttribute('type') not in ( 'parallel', 'scope', 'chapter' )
                 )
             )
