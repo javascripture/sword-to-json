@@ -90,6 +90,18 @@ _spacing = {'space': True}
 BREAK_ELEMENTS = ('l', 'lg', 'lb', 'p', 'div', 'milestone', 'item', 'list', 'title', 'chapter', 'verse', 'br')
 
 
+STRONGS_RE = re.compile(r'^[GH]\d')
+
+
+def isPunctuation(text):
+    # Myanmar's marks are words, such as ၏ "of", though Unicode calls them
+    # punctuation.
+    return bool(text) and all(
+        unicodedata.category(ch).startswith('P') and not 'က' <= ch <= '႟'
+        for ch in text
+    )
+
+
 def hasLemma(node):
     return bool(node.attributes) and node.attributes.get('lemma') is not None
 
@@ -183,6 +195,12 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
     if strongs is not None:
         # Strip stray spaces, e.g. "dvnNm " for a divine name outside a <w>.
         strongs = ' '.join(strongs.replace('strong:', '').split())
+
+    if strongs and isPunctuation(word):
+        # Some modules (engNET2016eb) give punctuation the number of a word
+        # near it: <w lemma="strong:H1961">!</w>.
+        strongs = ' '.join(s for s in strongs.split() if not STRONGS_RE.match(s))
+        morph = ''
 
     textArray = None
     if word != '' and word != ' ':

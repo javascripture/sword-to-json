@@ -107,6 +107,41 @@ class StrongsNumbers(unittest.TestCase):
         )
 
 
+class PunctuationNumbers(unittest.TestCase):
+    def test_punctuation_has_no_number(self):
+        # From engNET2016eb Genesis 1:31, where "!" had "was".
+        self.assertEqual(
+            words(
+                '<w lemma="strong:H2896">good</w><w lemma="strong:H1961">!</w> '
+                '<w lemma="strong:H2009">There</w>'
+            ),
+            [['good', 'H2896'], ['!'], ['There', 'H2009']],
+        )
+
+    def test_any_punctuation_has_no_number(self):
+        for mark in (':', '?', '–', '.”', ',', '،', '«'):
+            with self.subTest(mark=mark):
+                self.assertEqual(
+                    words(f'<w lemma="strong:H6212" morph="x">{mark}</w>'),
+                    [[mark]],
+                )
+
+    def test_words_with_punctuation_keep_their_number(self):
+        self.assertEqual(
+            words('<w lemma="strong:H1876">“Let</w>'),
+            [['“Let', 'H1876']],
+        )
+
+    def test_myanmar_particles_keep_their_number(self):
+        # From myajvb1840eb: these marks are words, "and" or "of".
+        for mark in ('၍', '၌', '၏', '၊'):
+            with self.subTest(mark=mark):
+                self.assertEqual(
+                    words(f'<w lemma="strong:G2532">{mark}</w>'),
+                    [[mark, 'G2532']],
+                )
+
+
 class LeakedStrongsNumbers(unittest.TestCase):
     # engNET2016eb has numbers written as text after their word, left over
     # from the USFM it was made from: Lord|strong="H3069".
