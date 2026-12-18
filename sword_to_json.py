@@ -39,7 +39,26 @@ _cache_decompressed_blocks()
 # from pprint import pprint  # pprint(vars(book))
 default_encoding = 'utf-8'
 
+# Strong's dictionaries end at H8674 and G5624. Some modules (DutSVVA, ChiUn,
+# GerSch) put grammar codes with the numbers, as in H1254 H8804: these go with
+# the word's grammar instead, as TH8804, the way the KJV has them. ChiUn's
+# prefixes, such as H9002, are kept.
+GRAMMAR_CODE_RE = re.compile(r'^(?:strong:)?(?:H(?:867[5-9]|86[89]\d|8[7-9]\d\d)|G(?:562[5-9]|56[3-9]\d|5[7-9]\d\d))$')
+
+
 def getStrongsFromNode(node):
+    return ' '.join(l for l in getLemmasFromNode(node) if not GRAMMAR_CODE_RE.match(l))
+
+
+def getGrammarCodesFromNode(node):
+    return ' '.join('T' + l.replace('strong:', '') for l in getLemmasFromNode(node) if GRAMMAR_CODE_RE.match(l))
+
+
+def joinWords(*values):
+    return ' '.join(v for v in values if v)
+
+
+def getLemmasFromNode(node):
     try:
         lemmaString = node.attributes['lemma']
         lemmaArray=[]
@@ -64,15 +83,16 @@ def getStrongsFromNode(node):
                     letter = match.group(1)
                 lemmaArray.append(lemma)
 
-        return ' '.join(lemmaArray)
+        return lemmaArray
     except:
-        return ''
+        return []
 
 def getMorphFromNode(node):
     try:
-        return node.attributes['morph'].value.replace('strongMorph:TH', 'TH').replace('robinson:', '')
+        morph = node.attributes['morph'].value.replace('strongMorph:TH', 'TH').replace('robinson:', '')
     except:
-        return ''
+        morph = ''
+    return joinWords(getGrammarCodesFromNode(node), morph)
 
 # Elements whose content is not verse text.
 SKIPPED_ELEMENTS = ('note', 'title', 'rdg', 'scripRef')
@@ -169,7 +189,7 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         for u in node.childNodes:
             if u.nodeName == 'w':
                 strongs = ' '.join(s for s in (strongs, getStrongsFromNode(u)) if s)
-                morph = getMorphFromNode(node)
+                morph = joinWords(getGrammarCodesFromNode(u), getMorphFromNode(node))
                 for x in u.childNodes:
                     word += x.nodeValue or ''
             elif u.nodeName == '#text':
@@ -178,7 +198,7 @@ def getTextArrayFromNode(node, verseArray, strongs=''):
         for u in node.childNodes:
             if u.nodeName == 'w':
                 strongs = ' '.join(s for s in (strongs, getStrongsFromNode(u)) if s)
-                morph = getMorphFromNode(node)
+                morph = joinWords(getGrammarCodesFromNode(u), getMorphFromNode(node))
                 for x in u.childNodes:
                     word += x.nodeValue or ''
             elif u.nodeName == '#text':
