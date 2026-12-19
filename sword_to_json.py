@@ -974,6 +974,8 @@ def get_bible_json(path, overwrite, npm, strongs=True, strongs_from=None):
 
                 except Exception as e:
                     if 'incorrect header' in str(e):
+                        # pysword can't read the verse, so it's left out.
+                        print( '\nWARNING: %s %s %d:%d can\'t be read, so it\'s left out' % ( version, book.name, chapter_num, verse_num ), flush=True )
                         text = None
                     else:
                         raise e
