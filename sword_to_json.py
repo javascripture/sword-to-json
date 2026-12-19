@@ -679,7 +679,10 @@ def repairMarkup( text ):
         if not match:
             continue
         closing, name, selfclosing = match.groups()
-        if GBF_CODE_RE.match( name ):
+        # A GBF code is its letters, and for a Strong's number the number
+        # (RusVZh "<WG 3972>"), and nothing else: "<To the Overcomer…>" in
+        # JUB's psalm titles ("<<To the Overcomer…>>") is text.
+        if GBF_CODE_RE.match( name ) and re.fullmatch( r'<' + re.escape( name ) + r'(?: ?\d+)?>', token ):
             kinds.append( ( i, 'drop', name ) )
         elif name in OSIS_ELEMENTS:
             kinds.append( ( i, 'end' if closing else 'self' if selfclosing else 'start', name ) )
