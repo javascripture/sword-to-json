@@ -749,6 +749,11 @@ def repairLeakedStrongs( text ):
 # second parsing of the word before.
 EMPTY_WORD_RE = re.compile(r'(?<![^\s>])((?=[^\s<>]*[^\W\d_])[^\s<>]+) (\d+)<w lemma="([^"]*)"([^>]*)></w>')
 BARE_LETTER_RE = re.compile(r'strong:([GH])(?=\s|$)')
+# TR and Byz also leave a word's text alone before its empty <w>: "ηλθεν <w
+# lemma="strong:G2064" morph="robinson:V-2AAI-3S"></w>". Only where the <w>
+# has Greek grammar, as ChiUn's empty <w> come after text that isn't theirs
+# ("至於<w lemma="strong:H09001 strong:H03605"></w>").
+GREEK_EMPTY_WORD_RE = re.compile(r'(?<![^\s>])((?=[^\s<>]*[^\W\d_])[^\s<>]+) <w lemma="([^"]*strong:[GH]\d[^"]*)"( morph="robinson:[^"]*"[^>]*)></w>')
 
 
 def repairEmptyWords( text ):
@@ -764,7 +769,8 @@ def repairEmptyWords( text ):
             lemma = f'strong:{letter.group(1) if letter else "G"}{number} {lemma}'
         return f'<w lemma="{lemma}"{rest}>{text}</w>'
 
-    return EMPTY_WORD_RE.sub( word, text )
+    text = EMPTY_WORD_RE.sub( word, text )
+    return GREEK_EMPTY_WORD_RE.sub( r'<w lemma="\2"\3>\1</w>', text )
 
 
 def getTextAsXML( dirtyText, cleanText ):

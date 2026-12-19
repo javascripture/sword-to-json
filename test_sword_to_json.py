@@ -363,13 +363,24 @@ class EmptyWords(unittest.TestCase):
         )
 
     def test_text_before_an_empty_word_is_left_untagged(self):
-        # From ChiUn Genesis 1:30, where 至於 isn't H3605 "all", and Byz
-        # Matthew 2:11: there's no telling them apart.
+        # From ChiUn Genesis 1:30, where 至於 isn't H3605 "all".
+        self.assertEqual(
+            words('至於<w lemma="strong:H09001 strong:H03605"></w> <w lemma="strong:H0776">地上</w>'),
+            [['至於'], ['地上', 'H776']],
+        )
+
+    def test_a_greek_word_before_an_empty_word_takes_its_number(self):
+        # The empty word has Greek grammar, so the word before is its text.
         for markup, expected in (
-            ('至於<w lemma="strong:H09001 strong:H03605"></w> <w lemma="strong:H0776">地上</w>',
-             [['至於'], ['地上', 'H776']]),
+            # From Byz Matthew 2:11.
             ('προσεκυνησαν <w lemma="strong:G4352 strong:G5656" morph="robinson:V-AAI-3P"></w>',
-             [['προσεκυνησαν']]),
+             [['προσεκυνησαν', 'G4352', 'TG5656 V-AAI-3P']]),
+            # From TR Mark 1:9.
+            ('<w lemma="strong:G2250" morph="robinson:N-DPF">ημεραις</w> ηλθεν <w lemma="strong:G2064" morph="robinson:V-2AAI-3S"></w> <w lemma="strong:G2424" morph="robinson:N-NSM">ιησους</w>',
+             [['ημεραις', 'G2250', 'N-DPF'], ['ηλθεν', 'G2064', 'V-2AAI-3S'], ['ιησους', 'G2424', 'N-NSM']]),
+            # Only the last of the text's words.
+            ('του μαιναν <w lemma="strong:G3104" morph="robinson:N-PRI"></w>',
+             [['του'], ['μαιναν', 'G3104', 'N-PRI']]),
         ):
             with self.subTest(markup=markup):
                 self.assertEqual(words(markup), expected)
