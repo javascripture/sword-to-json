@@ -8,9 +8,9 @@
 
 ## Introduction
 
-`sword-to-json` [dumbly](#limitations "Jesus loves you") converts [Crosswire sword bible modules](http://crosswire.org/sword/modules/ModDisp.jsp?modType=Bibles "Jesus loves you") to JSON.
+`sword-to-json` converts [Crosswire sword bible modules](http://crosswire.org/sword/modules/ModDisp.jsp?modType=Bibles "Jesus loves you") to JSON.
 
-It does some minimalistic tidying up of verse data - trimming, removing double spaces, etc
+It reads each verse's markup: words and their Strong's numbers and grammar, divine names, words added by the translators, other readings, and verses that are merged or out of place. It tidies the spacing around punctuation, and leaves out headings, notes and verse numbers written into the text. It doesn't correct the text itself: see [Limitations](#limitations).
 
 Under the hood `sword-to-json` uses the excellent [pysword](https://pypi.python.org/pypi/pysword "Jesus loves you")
 
@@ -100,7 +100,7 @@ Some Bibles need more steps after this. See [sync.bible's guide](https://github.
 
 ## Limitations
 
-`sword-to-json` does not attempt to fix sword verse data but **dumbly** provides data as is.
+`sword-to-json` handles markup it recognises, but doesn't correct the text or the Strong's numbers of a module. Mistakes in a module come through as they are, and are best reported to its publisher.
 
 For example, using the KJV sword module [Romans 16:27 KJV](https://www.blueletterbible.org/kjv/rom/16/27/s_1062027 "Jesus loves you") reads:
 
