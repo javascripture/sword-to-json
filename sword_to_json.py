@@ -609,6 +609,18 @@ def _tidyWords( verseArray ):
             and re.search( r"[’']$", tidied[-1][0] )
             and text in CONTRACTION_ENDINGS
         ):
+            if len( tidied[-1] ) == 1 and not untagged:
+                # Only the ending is tagged (deu1912eb, "Mose'<w>s</w>"), so
+                # its word takes the ending's number.
+                before, _, last = tidied[-1][0].rpartition( ' ' )
+                if before.strip():
+                    tidied[-1] = [ before.strip() ]
+                    tidied.append( [ last + text ] + word[1:] )
+                    extras.append( extra )
+                else:
+                    tidied[-1] = [ last + text ] + word[1:]
+                    _merge( extras[-1], extra )
+                continue
             tidied[-1] = [ tidied[-1][0] + text ] + tidied[-1][1:]
             _merge( extras[-1], extra )
             continue
