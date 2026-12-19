@@ -371,10 +371,15 @@ TITLES_AS_HEADINGS = {
     'kbq2014eb', 'kyg2001eb', 'lcp2018eb', 'mdyeth2015eb', 'rop2018eb',
     'spapddpt2022eb', 'tam2008eb', 'tbgN2009eb', 'tczchongthu2020eb',
     'tdx2023eb', 'wnc2001eb',
+    'BBE', 'Dari', 'agu2011eb', 'aii2014eb', 'bru2015eb', 'cmnNCVt2010eb',
+    'hui2002eb', 'ifa2014eb', 'ifk2004eb', 'nch2005eb', 'nhe2005eb',
+    'nhw2005eb', 'nop2005eb', 'som2008eb', 'thaKJV2003eb', 'udu2005eb',
 }
-# These do the same, but only in one psalm.
+# These do the same, but only in some psalms.
 TITLE_AS_HEADING_PSALMS = {
-    'ben2006eb': 17, 'pesOPV1895eb': 138, 'vieovcb2015eb': 17,
+    'ben2006eb': {17}, 'pesOPV1895eb': {138}, 'vieovcb2015eb': {17},
+    # The first half of the title only.
+    'polubg2018eb': {18, 52, 54, 59, 88},
 }
 
 
@@ -388,7 +393,7 @@ def hasPsalmTitleAsHeading( module, psalm ):
         return 'tagged'
     return (
         module in TITLES_AS_HEADINGS and psalm not in UNTITLED_PSALMS
-    ) or TITLE_AS_HEADING_PSALMS.get( module ) == psalm
+    ) or psalm in TITLE_AS_HEADING_PSALMS.get( module, () )
 
 
 def hasStrongsNumbers( node ):

@@ -537,7 +537,14 @@ class PsalmTitles(unittest.TestCase):
         self.assertEqual(hasPsalmTitleAsHeading('spapddpt2022eb', 1), 'tagged')
 
     def test_modules_that_mark_titles_as_headings(self):
-        for module in ('JapKougo', 'NorthernAzeri', 'SpaRV1909'):
+        for module in (
+            'JapKougo', 'NorthernAzeri', 'SpaRV1909',
+            # Found when converting every Bible again for sync.bible.
+            'BBE', 'Dari', 'agu2011eb', 'aii2014eb', 'bru2015eb',
+            'cmnNCVt2010eb', 'hui2002eb', 'ifa2014eb', 'ifk2004eb',
+            'nch2005eb', 'nhe2005eb', 'nhw2005eb', 'nop2005eb', 'som2008eb',
+            'thaKJV2003eb', 'udu2005eb',
+        ):
             with self.subTest(module=module):
                 self.assertIs(hasPsalmTitleAsHeading(module, 3), True)
 
@@ -562,6 +569,11 @@ class PsalmTitles(unittest.TestCase):
     def test_modules_that_mark_one_title_wrongly(self):
         self.assertTrue(hasPsalmTitleAsHeading('ben2006eb', 17))
         self.assertFalse(hasPsalmTitleAsHeading('ben2006eb', 3))
+        # polubg2018eb marks the first half of five titles as headings.
+        for psalm in (18, 52, 54, 59, 88):
+            with self.subTest(psalm=psalm):
+                self.assertTrue(hasPsalmTitleAsHeading('polubg2018eb', psalm))
+        self.assertFalse(hasPsalmTitleAsHeading('polubg2018eb', 3))
 
 
 
