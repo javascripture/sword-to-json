@@ -461,6 +461,35 @@ class AcrosticLetters(unittest.TestCase):
         )
 
 
+class RejoinedContractions(unittest.TestCase):
+    """deu1912eb tags only the ending of some contracted words with the
+    word's number: Mose'<w lemma="strong:H4872">s</w>. The ending is
+    rejoined to its word, and keeps its number."""
+
+    def converted(self, markup):
+        return tidyWords(getWordArrayFromNodes('Exodus', getTextAsXML(markup, ''), []))
+
+    def test_an_untagged_word_takes_its_tagged_ending(self):
+        # deu1912eb Exodus 18:1.
+        self.assertEqual(
+            self.converted("Mose'<w lemma=\"strong:H4872\">s</w> <w lemma=\"strong:H2859\">Schwiegervater</w>"),
+            [["Mose's", 'H4872'], ['Schwiegervater', 'H2859']],
+        )
+
+    def test_only_the_last_untagged_word_takes_the_number(self):
+        # deu1912eb Genesis 3:3.
+        self.assertEqual(
+            self.converted("<w lemma=\"strong:H398\">Eßt</w> nicht davon, rührt'<w lemma=\"strong:H5060\">s</w> auch nicht"),
+            [['Eßt', 'H398'], ['nicht davon,'], ["rührt's", 'H5060'], ['auch nicht']],
+        )
+
+    def test_a_tagged_word_keeps_its_own_number(self):
+        self.assertEqual(
+            self.converted("<w lemma=\"strong:H1\">couldn’</w><w lemma=\"strong:H2\">t</w>"),
+            [['couldn’t', 'H1']],
+        )
+
+
 class PsalmTitles(unittest.TestCase):
     # From spapddpt2022eb, Psalm 3:1.
     markup = (
