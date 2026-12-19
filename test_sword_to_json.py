@@ -442,6 +442,30 @@ class VerseMarkers(unittest.TestCase):
         )
 
 
+class TextInAngleBrackets(unittest.TestCase):
+    """Some modules use < and > as text. Only GBF codes, which are two
+    letters and nothing else (<FI>, <Fi>), are formatting to leave out."""
+
+    def test_a_title_in_double_angle_brackets_is_kept(self):
+        # JUB Psalm 4:1.
+        self.assertEqual(
+            tidyWords(words('<<To the Overcomer in Neginoth, A Psalm of David.>> Hear me when I call')),
+            [['<<To the Overcomer in Neginoth, A Psalm of David.>> Hear me when I call']],
+        )
+
+    def test_gbf_codes_are_left_out(self):
+        # YLT Genesis 1:2.
+        self.assertEqual(
+            tidyWords(words('and darkness <FI>is<Fi> on the face of the deep')),
+            [['and darkness is on the face of the deep']],
+        )
+
+    def test_gbf_strongs_codes_with_a_number_are_left_out(self):
+        # RusVZh Colossians 1:1.
+        [[text]] = tidyWords(words('Павел<WG 3972>, <WG 1223> волею<WG 2307> Божиею'))
+        self.assertEqual(text.split(), ['Павел,', 'волею', 'Божиею'])
+
+
 class AcrosticLetters(unittest.TestCase):
     """DutSVVA heads each part of an acrostic psalm with its Hebrew letter,
     followed by a full stop that isn't in the heading. The letter is left
